@@ -1,0 +1,46 @@
+## @file
+#  XNU ARM64 boot_args, EL2 Monitor handoff, and UEFI ExitBootServices jump library.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcHandoffLib
+  FILE_GUID                      = A64C0109-7E2B-4F3A-9C1D-8B5E2A1F0109
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = AcHandoffLib
+
+[Sources]
+  HandoffLayout.c
+  HandoffPci.c
+  HandoffSlbounce.c
+  HandoffUefi.c
+
+[Sources.AARCH64]
+  HandoffJump.S
+  HandoffSlbounceJump.S
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  AcAcpiLib
+  AcAdtLib
+  AcImg4Lib
+  AcMachoLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiLib
+
+[Guids]
+  gEfiAcpi20TableGuid
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+  gEfiPciIoProtocolGuid

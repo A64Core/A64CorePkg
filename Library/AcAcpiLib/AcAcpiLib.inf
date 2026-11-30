@@ -1,0 +1,28 @@
+## @file
+#  ARM64 ACPI table parser library for extracting platform hardware topology.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcAcpiLib
+  FILE_GUID                      = A64C0107-7E2B-4F3A-9C1D-8B5E2A1F0107
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = AcAcpiLib
+
+[Sources]
+  AcpiFormat.h
+  AcpiCore.c
+  AcpiTables.c
+  AcpiAml.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
