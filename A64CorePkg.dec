@@ -1,0 +1,29 @@
+## @file
+#  A64Core UEFI Bootloader Package Declaration.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001B
+  PACKAGE_NAME                   = A64CorePkg
+  PACKAGE_GUID                   = A64C0001-7E2B-4F3A-9C1D-8B5E2A1F0001
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  AcAcpiLib|Include/Library/AcAcpiLib.h
+  AcAdtLib|Include/Library/AcAdtLib.h
+  AcApfsLib|Include/Library/AcApfsLib.h
+  AcConfigurationLib|Include/Library/AcConfigurationLib.h
+  AcHandoffLib|Include/Library/AcHandoffLib.h
+  AcImg4Lib|Include/Library/AcImg4Lib.h
+  AcMachoLib|Include/Library/AcMachoLib.h
+  AcMainLib|Include/Library/AcMainLib.h
+
+[Protocols]
+  gAcApfsVolumeInfoProtocolGuid = { 0xA64C0100, 0x7E2B, 0x4F3A, { 0x9C, 0x1D, 0x8B, 0x5E, 0x2A, 0x1F, 0x01, 0x00 } }
+

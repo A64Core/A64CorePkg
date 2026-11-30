@@ -1,0 +1,33 @@
+## @file
+#  A64Core UEFI Bootstrap (BOOTAA64.EFI) chainloader for \EFI\AC\A64Core.efi.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = Bootstrap
+  FILE_GUID                      = A64C0004-7E2B-4F3A-9C1D-8B5E2A1F0004
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  Bootstrap.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DevicePathLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid

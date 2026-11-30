@@ -1,0 +1,46 @@
+## @file
+#  UEFI read-only APFS filesystem driver backed by AcApfsLib.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcApfsDxe
+  FILE_GUID                      = A64C0102-7E2B-4F3A-9C1D-8B5E2A1F0102
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = AcApfsDxeEntryPoint
+
+[Sources]
+  AcApfsDxe.h
+  AcApfsDxe.c
+  AcApfsFile.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  AcApfsLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid                ## TO_START
+  gEfiDiskIoProtocolGuid                 ## TO_START
+  gEfiDevicePathProtocolGuid             ## BY_START
+  gEfiSimpleFileSystemProtocolGuid       ## BY_START
+  gAcApfsVolumeInfoProtocolGuid          ## BY_START
+
+[Guids]
+  gEfiFileInfoGuid                       ## CONSUMES
+  gEfiFileSystemInfoGuid                 ## CONSUMES
+  gEfiFileSystemVolumeLabelInfoIdGuid    ## CONSUMES

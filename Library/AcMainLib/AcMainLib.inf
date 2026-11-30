@@ -1,0 +1,47 @@
+## @file
+#  A64Core main orchestration and boot menu library.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcMainLib
+  FILE_GUID                      = A64C0104-7E2B-4F3A-9C1D-8B5E2A1F0104
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = AcMainLib|UEFI_APPLICATION
+
+[Sources]
+  AcMainInternal.h
+  AcConfigLoad.c
+  AcDriverLoad.c
+  AcBootEntries.c
+  AcBootMenu.c
+  AcMain.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  AcApfsLib
+  AcConfigurationLib
+  AcHandoffLib
+  BaseLib
+  BaseMemoryLib
+  DevicePathLib
+  MemoryAllocationLib
+  PrintLib
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid            ## CONSUMES
+  gEfiSimpleFileSystemProtocolGuid       ## CONSUMES
+  gAcApfsVolumeInfoProtocolGuid          ## CONSUMES
+
+[Guids]
+  gEfiFileInfoGuid                       ## CONSUMES

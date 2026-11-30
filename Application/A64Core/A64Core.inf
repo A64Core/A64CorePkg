@@ -1,0 +1,25 @@
+## @file
+#  A64Core UEFI Application Module Information.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = A64Core
+  FILE_GUID                      = A64C0003-7E2B-4F3A-9C1D-8B5E2A1F0003
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  A64Core.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  AcMainLib
+  UefiApplicationEntryPoint
