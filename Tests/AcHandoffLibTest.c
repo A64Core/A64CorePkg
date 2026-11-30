@@ -322,6 +322,7 @@ TestSecureLaunchPeAndControl (VOID)
 
   SmcParams = NULL;
   TzData    = NULL;
+
   Status = AcHandoffSlbouncePopulateControl (PeRaw, sizeof (PeRaw), &PeInfo, ControlBuf, 0x90000000ULL,
                                              PeInfo.ControlPages * 0x1000U, BootParamsBuf, 0x91000000ULL,
                                              sizeof (BootParamsBuf), 0x92000000ULL, AC_SL_TB_REGION_SIZE, 0x82000040ULL,
