@@ -1,0 +1,28 @@
+## @file
+#  IMG4 / IM4P container parser and LZSS / LZFSE payload decompression library.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcImg4Lib
+  FILE_GUID                      = A64C0105-7E2B-4F3A-9C1D-8B5E2A1F0105
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = AcImg4Lib
+
+[Sources]
+  Img4Internal.h
+  Img4Asn1.c
+  Img4Lzss.c
+  Img4Lzfse.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib

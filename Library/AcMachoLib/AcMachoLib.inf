@@ -1,0 +1,29 @@
+## @file
+#  ARM64 / ARM64e Mach-O kernelcache parser and physical memory loader library.
+#
+#  Copyright (c) 2026, A64Core Contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-3-Clause
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = AcMachoLib
+  FILE_GUID                      = A64C0106-7E2B-4F3A-9C1D-8B5E2A1F0106
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 0.1
+  LIBRARY_CLASS                  = AcMachoLib
+
+[Sources]
+  MachoFormat.h
+  MachoParse.c
+  MachoLoad.c
+  MachoPatch.c
+  MachoKext.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A64CorePkg/A64CorePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
