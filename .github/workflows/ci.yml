@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -19,16 +19,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Install build dependencies
+      - name: Install LLVM 23 and build dependencies
         run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
-            clang \
-            lld \
-            llvm \
+            clang-23 \
+            lld-23 \
+            llvm-23 \
             python3 \
             uuid-dev
 
@@ -42,39 +44,64 @@ jobs:
             MdePkg/Library/ArmTransferListLib/libtl
 
       - name: Cache EDK II BaseTools
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ThirdParty/edk2/BaseTools/Source/C/bin
           key: ${{ runner.os }}-basetools-${{ hashFiles('ThirdParty/edk2/BaseTools/Source/C/**') }}
 
       - name: Build A64CorePkg (${{ matrix.target }})
-        run: ./build.sh ${{ matrix.target }}
+        env:
+          CLANGDWARF_BIN: /usr/lib/llvm-23/bin
+        run: |
+          /usr/lib/llvm-23/bin/clang --version
+          ./build.sh ${{ matrix.target }}
+
+      - name: Stage EFI artifacts
+        run: |
+          out="Build/A64CorePkg/${{ matrix.target }}_CLANGDWARF/AARCH64"
+          mkdir -p dist
+          cp "${out}/Bootstrap.efi" "${out}/A64Core.efi" "${out}/AcApfsDxe.efi" dist/
+          (cd dist && sha256sum Bootstrap.efi A64Core.efi AcApfsDxe.efi > SHA256SUMS)
+
+      - name: Upload EFI artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: A64CorePkg-${{ matrix.target }}
+          path: dist
+          retention-days: 30
 
   unit-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Install clang
+      - name: Install LLVM 23
         run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang
+          sudo apt-get install -y --no-install-recommends clang-23 libclang-rt-23-dev
 
       - name: Initialize EDK II headers
         run: |
           git submodule update --init --depth 1 ThirdParty/edk2
 
-      - name: Run synthetic host unit tests
-        run: ./build.sh test
+      - name: Run sanitized synthetic host unit tests
+        env:
+          CC: /usr/lib/llvm-23/bin/clang
+          TEST_CFLAGS: -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
+        run: |
+          /usr/lib/llvm-23/bin/clang --version
+          ./build.sh test
 
   format:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install clang-format 23
         run: |

@@ -137,6 +137,12 @@ run_host_tests() {
   local edk_arch
   local cc
   local test_out="${BUILD_DIR}/Tests"
+  local extra_cflags=()
+
+  if [ -n "${TEST_CFLAGS:-}" ]; then
+    # shellcheck disable=SC2206
+    extra_cflags=(${TEST_CFLAGS})
+  fi
 
   host_arch="$(uname -m)"
   case "${host_arch}" in
@@ -152,7 +158,7 @@ run_host_tests() {
   mkdir -p "${test_out}"
 
   echo "Running AcConfigurationLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcConfigurationLib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -164,7 +170,7 @@ run_host_tests() {
   "${test_out}/AcConfigurationLibTest"
 
   echo "Running AcApfsLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcApfsLib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -178,7 +184,7 @@ run_host_tests() {
   "${test_out}/AcApfsLibTest"
 
   echo "Running AcImg4LibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcImg4Lib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -191,7 +197,7 @@ run_host_tests() {
   "${test_out}/AcImg4LibTest"
 
   echo "Running AcMachoLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcMachoLib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -205,7 +211,7 @@ run_host_tests() {
   "${test_out}/AcMachoLibTest"
 
   echo "Running AcAcpiLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcAcpiLib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -218,7 +224,7 @@ run_host_tests() {
   "${test_out}/AcAcpiLibTest"
 
   echo "Running AcAdtLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${SCRIPT_DIR}/Library/AcAdtLib" \
     -I"${EDK2_DIR}/MdePkg/Include" \
@@ -235,7 +241,7 @@ run_host_tests() {
   "${test_out}/AcAdtLibTest"
 
   echo "Running AcHandoffLibTest..."
-  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar \
+  "${cc}" -Wall -Wextra -Werror -O2 -fshort-wchar ${extra_cflags[@]+"${extra_cflags[@]}"} \
     -I"${SCRIPT_DIR}/Include" \
     -I"${EDK2_DIR}/MdePkg/Include" \
     -I"${EDK2_DIR}/MdePkg/Include/${edk_arch}" \
