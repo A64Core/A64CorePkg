@@ -1211,7 +1211,7 @@ AcMachoInstallUndefHvcHook (IN CONST VOID *SliceData, IN UINTN SliceSize, IN OUT
                     Imm19 |= (INT32)0xFFF80000U;
                   }
 
-                  EpiloguePos = (INT64)(Pos - 4ULL) + ((INT64)Imm19 << 2);
+                  EpiloguePos = (INT64)(Pos - 4ULL) + ((INT64)Imm19 * 4LL);
 
                   /*
                    * On arm64e kernels, modifying state->pc requires re-signing state->jophash
@@ -1230,7 +1230,7 @@ AcMachoInstallUndefHvcHook (IN CONST VOID *SliceData, IN UINTN SliceSize, IN OUT
                           BlImm26 |= (INT32)0xFC000000U;
                         }
 
-                        SignFuncPos = (INT64)(ScanPos + 8ULL) + ((INT64)BlImm26 << 2);
+                        SignFuncPos = (INT64)(ScanPos + 8ULL) + ((INT64)BlImm26 * 4LL);
                         HasSignFunc = TRUE;
                         break;
                       }
@@ -1446,7 +1446,7 @@ AcMachoPatchPauthKeysOff (IN CONST VOID *SliceData, IN UINTN SliceSize, IN OUT V
                   RestImm26 |= (INT32)0xFC000000U;
                 }
 
-                RestorePos  = (INT64)(Pos + 28ULL) + ((INT64)RestImm26 << 2);
+                RestorePos  = (INT64)(Pos + 28ULL) + ((INT64)RestImm26 * 4LL);
                 SearchStart = (Pos > (SegStart + 0x4000ULL)) ? ((Pos - 0x4000ULL) & ~0x7FFULL)
                                                              : ((SegStart + 0x7FFULL) & ~0x7FFULL);
 
@@ -1510,7 +1510,7 @@ AcMachoPatchPauthKeysOff (IN CONST VOID *SliceData, IN UINTN SliceSize, IN OUT V
                         OrigImm |= (INT32)0xFC000000U;
                       }
 
-                      OrigTgt  = (INT64)SlotPos + ((INT64)OrigImm << 2);
+                      OrigTgt  = (INT64)SlotPos + ((INT64)OrigImm * 4LL);
                       NewDelta = (OrigTgt - (INT64)(SlotPos + 36ULL)) >> 2;
 
                       MachoWriteLe32 (DstBytes + (UINTN)SlotPos + 0U, 0xA9BF07E0U);  /* stp  x0, x1, [sp, #-16]! */
@@ -1758,7 +1758,7 @@ MachoDecodeArm64Bl (IN UINT64 InsnVm, IN UINT32 Insn, OUT UINT64 *TargetVmOut)
     Imm26 |= (INT32)0xFC000000U;
   }
 
-  *TargetVmOut = (UINT64)((INT64)InsnVm + ((INT64)Imm26 << 2));
+  *TargetVmOut = (UINT64)((INT64)InsnVm + ((INT64)Imm26 * 4LL));
   return TRUE;
 }
 
@@ -1805,7 +1805,7 @@ MachoFindAdrpAddTarget (IN CONST UINT8 *LoadedBytes, IN UINT64 LowestVm, IN UINT
         Imm21 |= (INT32)0xFFE00000U;
       }
 
-      PageVm = (PcVm & ~0xFFFULL) + (UINT64)((INT64)Imm21 << 12);
+      PageVm = (PcVm & ~0xFFFULL) + ((UINT64)(INT64)Imm21 << 12);
       if (PageVm != (TargetVm & ~0xFFFULL)) {
         continue;
       }

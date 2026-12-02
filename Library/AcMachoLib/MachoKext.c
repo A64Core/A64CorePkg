@@ -1321,7 +1321,7 @@ RelocateKextCode (IN OUT UINT8 *Loaded, IN UINT64 LowestVm, IN CONST KEXT_RECORD
           Imm21 -= (1LL << 21);
         }
 
-        OldTargetPage = (OldPc & ~0xFFFULL) + (UINT64)(Imm21 << 12);
+        OldTargetPage = (OldPc & ~0xFFFULL) + ((UINT64)Imm21 << 12);
         if (!MapKextAddr (Rec, OldTargetPage, &NewTargetPage)) {
           continue;
         }
@@ -1346,7 +1346,7 @@ RelocateKextCode (IN OUT UINT8 *Loaded, IN UINT64 LowestVm, IN CONST KEXT_RECORD
           Imm26 -= (1LL << 26);
         }
 
-        OldTarget = OldPc + (UINT64)(Imm26 << 2);
+        OldTarget = OldPc + ((UINT64)Imm26 << 2);
         if ((OldTarget >= Seg->OrigVm) && (OldTarget < (Seg->OrigVm + Seg->MappedSize))) {
           continue;
         }
