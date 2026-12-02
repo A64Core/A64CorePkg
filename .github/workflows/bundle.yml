@@ -1,0 +1,186 @@
+name: Bundle All Components
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-core:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout A64CorePkg
+        uses: actions/checkout@v7
+        with:
+          path: A64CorePkg
+
+      - name: Checkout A64CoreMonitor
+        uses: actions/checkout@v7
+        with:
+          repository: A64Core/A64CoreMonitor
+          path: A64CoreMonitor
+
+      - name: Install LLVM 23 and build dependencies
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            clang-23 \
+            lld-23 \
+            llvm-23 \
+            python3 \
+            uuid-dev
+
+      - name: Initialize minimal EDK II submodules
+        working-directory: A64CorePkg
+        run: |
+          git submodule update --init --depth 1 ThirdParty/edk2
+          git -C ThirdParty/edk2 submodule update --init --depth 1 \
+            BaseTools/Source/C/BrotliCompress/brotli \
+            MdePkg/Library/MipiSysTLib/mipisyst \
+            MdePkg/Library/BaseFdtLib/libfdt \
+            MdePkg/Library/ArmTransferListLib/libtl
+
+      - name: Cache EDK II BaseTools
+        uses: actions/cache@v6
+        with:
+          path: A64CorePkg/ThirdParty/edk2/BaseTools/Source/C/bin
+          key: ${{ runner.os }}-basetools-${{ hashFiles('A64CorePkg/ThirdParty/edk2/BaseTools/Source/C/**') }}
+
+      - name: Build A64CorePkg (DEBUG & RELEASE)
+        working-directory: A64CorePkg
+        env:
+          CLANGDWARF_BIN: /usr/lib/llvm-23/bin
+        run: |
+          /usr/lib/llvm-23/bin/clang --version
+          ./build.sh DEBUG
+          ./build.sh RELEASE
+
+      - name: Build A64CoreMonitor
+        working-directory: A64CoreMonitor
+        run: make LLVM_BIN=/usr/lib/llvm-23/bin all
+
+      - name: Stage core binaries
+        run: |
+          mkdir -p core-dist/DEBUG core-dist/RELEASE core-dist/Monitor
+          for t in DEBUG RELEASE; do
+            out="A64CorePkg/Build/A64CorePkg/${t}_CLANGDWARF/AARCH64"
+            cp "${out}/Bootstrap.efi" "${out}/A64Core.efi" "${out}/AcApfsDxe.efi" "core-dist/${t}/"
+          done
+          cp A64CoreMonitor/build/A64CoreMonitor.bin \
+             A64CoreMonitor/build/A64CoreMonitor.elf \
+             A64CoreMonitor/build/A64CoreMonitor.map \
+             core-dist/Monitor/
+          {
+            echo "A64CorePkg $(git -C A64CorePkg rev-parse HEAD)"
+            echo "A64CoreMonitor $(git -C A64CoreMonitor rev-parse HEAD)"
+          } > core-dist/VERSIONS-core.txt
+
+      - name: Upload staged core artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-core
+          path: core-dist
+          retention-days: 1
+
+  build-kexts:
+    runs-on: macos-latest
+
+    steps:
+      - name: Build all public kexts
+        run: |
+          mkdir -p kexts-dist/Kexts work
+          : > kexts-dist/VERSIONS-kexts.txt
+          KEXTS=(
+            AcArmSmmu
+            AcArmSmp
+            AcDwc3Xhci
+            AcHuaweiEc
+            AcMemVfs
+            AcMultitouch
+            AcQcomGcc
+            AcQcomGeniI2c
+            AcQcomGpio
+            AcQcomRtc
+            AcQcomSpmi
+            AcQcomUsbPhy
+            AcSimpleFb
+            AcSoftAes
+            AcUsbHidQuirks
+            AcUserPatcher
+          )
+          for repo in "${KEXTS[@]}"; do
+            echo "::group::Building ${repo}"
+            git clone --depth 1 "https://github.com/A64Core/${repo}.git" "work/${repo}"
+            make -C "work/${repo}" all
+            cp -R "work/${repo}/build/${repo}.kext" kexts-dist/Kexts/
+            echo "${repo} $(git -C "work/${repo}" rev-parse HEAD)" >> kexts-dist/VERSIONS-kexts.txt
+            echo "::endgroup::"
+          done
+
+      - name: Upload staged kext artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-kexts
+          path: kexts-dist
+          retention-days: 1
+
+  package:
+    runs-on: ubuntu-latest
+    needs: [ build-core, build-kexts ]
+
+    steps:
+      - name: Download staged core artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: staged-core
+          path: staged-core
+
+      - name: Download staged kext artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: staged-kexts
+          path: staged-kexts
+
+      - name: Assemble generic ESP bundles
+        run: |
+          cat staged-core/VERSIONS-core.txt staged-kexts/VERSIONS-kexts.txt > VERSIONS.txt
+          for t in DEBUG RELEASE; do
+            root="bundle-${t}"
+            mkdir -p "${root}/EFI/BOOT" "${root}/EFI/AC/Drivers" "${root}/EFI/AC/Monitor" "${root}/EFI/AC/Kexts"
+            cp "staged-core/${t}/Bootstrap.efi" "${root}/EFI/BOOT/BOOTAA64.EFI"
+            cp "staged-core/${t}/A64Core.efi" "${root}/EFI/AC/A64Core.efi"
+            cp "staged-core/${t}/AcApfsDxe.efi" "${root}/EFI/AC/Drivers/AcApfsDxe.efi"
+            cp staged-core/Monitor/A64CoreMonitor.bin "${root}/EFI/AC/Monitor/A64CoreMonitor.bin"
+            cp -R staged-kexts/Kexts/*.kext "${root}/EFI/AC/Kexts/"
+            cp VERSIONS.txt "${root}/VERSIONS.txt"
+            (cd "${root}" && find EFI VERSIONS.txt -type f | sort | xargs sha256sum > SHA256SUMS)
+          done
+          mkdir -p monitor-symbols
+          cp staged-core/Monitor/A64CoreMonitor.elf staged-core/Monitor/A64CoreMonitor.map monitor-symbols/
+          (cd monitor-symbols && sha256sum A64CoreMonitor.elf A64CoreMonitor.map > SHA256SUMS)
+
+      - name: Upload A64Core-Bundle-DEBUG
+        uses: actions/upload-artifact@v7
+        with:
+          name: A64Core-Bundle-DEBUG
+          path: bundle-DEBUG
+          retention-days: 30
+
+      - name: Upload A64Core-Bundle-RELEASE
+        uses: actions/upload-artifact@v7
+        with:
+          name: A64Core-Bundle-RELEASE
+          path: bundle-RELEASE
+          retention-days: 30
+
+      - name: Upload A64CoreMonitor-Symbols
+        uses: actions/upload-artifact@v7
+        with:
+          name: A64CoreMonitor-Symbols
+          path: monitor-symbols
+          retention-days: 30
