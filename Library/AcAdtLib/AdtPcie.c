@@ -242,11 +242,35 @@ AdtPopulatePcieAndDevices (IN OUT AC_ADT_TREE *Tree, IN CONST AC_ACPI_PLATFORM_I
 
   /* 1. PCIe host bridges (/arm-io/pcie<N>) from MCFG + IORT + DSDT/SSDT + UEFI PCIe devices. */
   if (Acpi->HasMcfg) {
+    BOOLEAN HasUefiPciEnum = ((BootCtx != NULL) && (BootCtx->PciDevices != NULL) && (BootCtx->PciDeviceCount > 0U));
+
     for (Idx = 0U; Idx < Acpi->PcieSegmentCount; Idx++) {
       CONST AC_ACPI_PCIE_SEGMENT *Seg = &Acpi->PcieSegments[Idx];
       UINT8                       PcieReg[16];
       UINT8                       BusRange[8];
       UINT64                      BusCount;
+
+      /* Skip PCIe segments explicitly disabled via ACPI _STA (not both Present and Enabled). */
+      if (Seg->HasSta && ((Seg->Sta & 0x03U) != 0x03U)) {
+        continue;
+      }
+
+      /* When UEFI enumerated live PCIe devices, skip inactive/unpowered MCFG segments with zero devices. */
+      if (HasUefiPciEnum) {
+        BOOLEAN SegHasDevice = FALSE;
+
+        for (SubIdx = 0U; SubIdx < BootCtx->PciDeviceCount; SubIdx++) {
+          CONST AC_ADT_PCI_DEVICE *Dev = &BootCtx->PciDevices[SubIdx];
+          if ((Dev->Segment == Seg->SegmentGroup) && (Dev->Bus >= Seg->StartBus) && (Dev->Bus <= Seg->EndBus)) {
+            SegHasDevice = TRUE;
+            break;
+          }
+        }
+
+        if (!SegHasDevice) {
+          continue;
+        }
+      }
 
       AdtFormatIndexedPath (PathBuf, "/arm-io/pcie", Idx);
       Status = AcAdtEnsurePath (Tree, PathBuf, &Node);

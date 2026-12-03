@@ -28,6 +28,7 @@
 #define AML_OP_METHOD     0x14U
 #define AML_OP_EXTERNAL   0x15U
 #define AML_OP_EXT_PREFIX 0x5BU
+#define AML_OP_RETURN     0xA4U
 #define AML_OP_ONES       0xFFU
 
 #define AML_EXT_OP_REGION    0x80U
@@ -58,6 +59,8 @@ typedef struct {
   UINT8                  BaseBus;
   BOOLEAN                HasCca;
   BOOLEAN                DmaCoherent;
+  BOOLEAN                HasSta;
+  UINT32                 Sta;
   UINT32                 WindowCount;
   AC_ACPI_PCIE_WINDOW    Windows[AC_ACPI_MAX_PCIE_WINDOWS];
   UINT32                 PrtCount;
@@ -694,6 +697,11 @@ AmlCommitDevice (IN CONST AML_DEVICE_ACCUM *Dev, IN OUT AC_ACPI_PLATFORM_INFO *I
         Target->DmaCoherent = Dev->DmaCoherent;
       }
 
+      if (Dev->HasSta) {
+        Target->HasSta = TRUE;
+        Target->Sta    = Dev->Sta;
+      }
+
       for (Idx = 0U; (Idx < Dev->WindowCount) && (Target->WindowCount < AC_ACPI_MAX_PCIE_WINDOWS); Idx++) {
         Target->Windows[Target->WindowCount++] = Dev->Windows[Idx];
       }
@@ -801,6 +809,12 @@ AmlHandleDeviceName (IN CONST UINT8 *Buf, IN UINT32 Limit, IN OUT UINT32 *Pos, I
       Dev->HasCca      = TRUE;
       Dev->DmaCoherent = (CcaVal != 0ULL);
     }
+  } else if (AmlStrEq (NameSeg, "_STA")) {
+    UINT64 StaVal;
+    if (AmlReadInteger (Buf, Limit, &Cur, &StaVal)) {
+      Dev->HasSta = TRUE;
+      Dev->Sta    = (UINT32)StaVal;
+    }
   } else if (AmlStrEq (NameSeg, "_CRS")) {
     if (Buf[Cur] == AML_OP_BUFFER) {
       UINT32 BufEnd;
@@ -892,6 +906,23 @@ AmlWalkBlock (IN CONST UINT8 *Buf, IN UINT32 Start, IN UINT32 End, IN UINT32 Dep
       UINT32 Inner = Pos + 1U;
 
       if (AmlReadPkgLength (Buf, End, &Inner, &PkgEnd)) {
+        if (CurDev != NULL) {
+          CHAR8  MethodSeg[5];
+          UINT64 RetVal;
+
+          if (AmlReadNameString (Buf, PkgEnd, &Inner, MethodSeg) && AmlStrEq (MethodSeg, "_STA") &&
+              ((Inner + 2U) <= PkgEnd)) {
+            Inner++; /* MethodFlags */
+            if ((Buf[Inner] == AML_OP_RETURN) && ((Inner + 1U) < PkgEnd)) {
+              UINT32 RetPos = Inner + 1U;
+              if (AmlReadInteger (Buf, PkgEnd, &RetPos, &RetVal) && (RetPos == PkgEnd)) {
+                CurDev->HasSta = TRUE;
+                CurDev->Sta    = (UINT32)RetVal;
+              }
+            }
+          }
+        }
+
         Pos = PkgEnd;
         continue;
       }

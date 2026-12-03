@@ -663,6 +663,81 @@ TestHeteroMtClusterSplit (VOID)
 }
 
 STATIC VOID
+TestPcieSegmentFiltering (VOID)
+{
+  AC_ADT_MEM_OPS        MemOps = {NULL, TestAlloc, TestFree};
+  AC_ADT_TREE          *Tree   = NULL;
+  AC_ACPI_PLATFORM_INFO Acpi;
+  AC_ADT_BOOT_CONTEXT   BootCtx;
+  AC_ADT_PCI_DEVICE     LiveDev;
+
+  memset (&Acpi, 0, sizeof (Acpi));
+  memset (&BootCtx, 0, sizeof (BootCtx));
+  memset (&LiveDev, 0, sizeof (LiveDev));
+
+  Acpi.HasMcfg          = TRUE;
+  Acpi.PcieSegmentCount = 3U;
+
+  // Segment 0: explicitly disabled via ACPI _STA = 0
+  Acpi.PcieSegments[0].BaseAddress  = 0x30000000ULL;
+  Acpi.PcieSegments[0].SegmentGroup = 0U;
+  Acpi.PcieSegments[0].StartBus     = 0U;
+  Acpi.PcieSegments[0].EndBus       = 1U;
+  Acpi.PcieSegments[0].HasSta       = TRUE;
+  Acpi.PcieSegments[0].Sta          = 0U;
+
+  // Segment 1: no _STA, but zero UEFI-enumerated devices (unpowered/empty)
+  Acpi.PcieSegments[1].BaseAddress  = 0x38000000ULL;
+  Acpi.PcieSegments[1].SegmentGroup = 1U;
+  Acpi.PcieSegments[1].StartBus     = 0U;
+  Acpi.PcieSegments[1].EndBus       = 1U;
+
+  // Segment 2: active segment with a live UEFI PCIe device
+  Acpi.PcieSegments[2].BaseAddress  = 0x3C000000ULL;
+  Acpi.PcieSegments[2].SegmentGroup = 2U;
+  Acpi.PcieSegments[2].StartBus     = 0U;
+  Acpi.PcieSegments[2].EndBus       = 1U;
+  Acpi.PcieSegments[2].HasSta       = TRUE;
+  Acpi.PcieSegments[2].Sta          = 0x0FU;
+
+  LiveDev.Segment   = 2U;
+  LiveDev.Bus       = 1U;
+  LiveDev.Device    = 0U;
+  LiveDev.Function  = 0U;
+  LiveDev.VendorId  = 0x1AF4U;
+  LiveDev.DeviceId  = 0x1042U;
+  LiveDev.BaseClass = 0x01U;
+  LiveDev.SubClass  = 0x08U;
+  LiveDev.ProgIf    = 0x02U;
+
+  BootCtx.PciDevices     = &LiveDev;
+  BootCtx.PciDeviceCount = 1U;
+
+  assert (AcAdtCreate (&MemOps, &Tree) == RETURN_SUCCESS);
+  assert (AcAdtPopulateFromAcpi (Tree, &Acpi, &BootCtx) == RETURN_SUCCESS);
+
+  // Disabled segment 0 and empty segment 1 are skipped; active segment 2 keeps stable /arm-io/pcie2 path
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie0") == NULL);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie1") == NULL);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie2") != NULL);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie2/pci1af4,1042@01,00,0") != NULL);
+
+  AcAdtDestroy (Tree);
+  assert (gLiveAllocs == 0);
+
+  // Without UEFI PCIe enumeration, only explicitly _STA-disabled segment 0 is skipped
+  Tree = NULL;
+  assert (AcAdtCreate (&MemOps, &Tree) == RETURN_SUCCESS);
+  assert (AcAdtPopulateFromAcpi (Tree, &Acpi, NULL) == RETURN_SUCCESS);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie0") == NULL);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie1") != NULL);
+  assert (AcAdtFindNodeByPath (Tree, "/arm-io/pcie2") != NULL);
+
+  AcAdtDestroy (Tree);
+  assert (gLiveAllocs == 0);
+}
+
+STATIC VOID
 TestCorruptBinaryRejectedWithoutLeaks (VOID)
 {
   AC_ADT_MEM_OPS MemOps = {NULL, TestAlloc, TestFree};
@@ -680,6 +755,7 @@ main (void)
   TestAcpiMappingAndOverlay ();
   TestHeteroMtClusterSplit ();
   TestPlatformCompatibleListAndSecurityProps ();
+  TestPcieSegmentFiltering ();
   TestCorruptBinaryRejectedWithoutLeaks ();
   printf ("AcAdtLibTest: PASS\n");
   return 0;

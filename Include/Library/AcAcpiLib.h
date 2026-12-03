@@ -144,6 +144,8 @@ typedef struct {
   UINT8                  EndBus;
   BOOLEAN                HasCca;
   BOOLEAN                DmaCoherent;
+  BOOLEAN                HasSta;
+  UINT32                 Sta;
   BOOLEAN                HasIort;
   UINT32                 IortItsId;
   UINT32                 WindowCount;
