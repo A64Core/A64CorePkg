@@ -190,11 +190,10 @@ AdtPopulatePciChildDevice (IN OUT AC_ADT_TREE *Tree, IN CONST CHAR8 *BridgePath,
       UINT32                BarOff = 0x10U + ((UINT32)Bar->BarIndex * 4U);
       UINT32                PhysHi = 0x80000000U | AdtPciBarSpaceCode (Bar->Flags) | BdfCell | (BarOff & 0xFFU);
 
+      /* ARM64 Apple ADT IOPCIPhysicalAddress order: (physHi, physLo, physMid, lengthLo, lengthHi). */
       AdtWriteLe32 (AssignedBuf + AssignedBytes + 0U, PhysHi);
-      AdtWriteLe32 (AssignedBuf + AssignedBytes + 4U, (UINT32)(Bar->BaseAddress >> 32));
-      AdtWriteLe32 (AssignedBuf + AssignedBytes + 8U, (UINT32)(Bar->BaseAddress & 0xFFFFFFFFULL));
-      AdtWriteLe32 (AssignedBuf + AssignedBytes + 12U, (UINT32)(Bar->Length >> 32));
-      AdtWriteLe32 (AssignedBuf + AssignedBytes + 16U, (UINT32)(Bar->Length & 0xFFFFFFFFULL));
+      AdtWriteLe64 (AssignedBuf + AssignedBytes + 4U, Bar->BaseAddress);
+      AdtWriteLe64 (AssignedBuf + AssignedBytes + 12U, Bar->Length);
       AssignedBytes += 20U;
     }
 
@@ -314,22 +313,21 @@ AdtPopulatePcieAndDevices (IN OUT AC_ADT_TREE *Tree, IN CONST AC_ACPI_PLATFORM_I
         }
       }
 
-      /* Standard 7-cell PCI ranges: (pci_hi, pci_mid, pci_lo, cpu_hi, cpu_lo, size_hi, size_lo). */
+      /* ARM64 Apple ADT 7-cell PCI ranges: (pci_hi, pci_lo, pci_mid, cpu_lo, cpu_hi, size_lo, size_hi).
+       * Parent /arm-io translates child_base=0 -> parent_base=SocBase, so cpu address is SocBase-relative. */
       if (Seg->WindowCount > 0U) {
         UINT8  RangesBuf[AC_ACPI_MAX_PCIE_WINDOWS * 28U];
         UINT32 WinLimit = (Seg->WindowCount <= AC_ACPI_MAX_PCIE_WINDOWS) ? Seg->WindowCount : AC_ACPI_MAX_PCIE_WINDOWS;
         UINT32 Bytes    = 0U;
 
         for (SubIdx = 0U; SubIdx < WinLimit; SubIdx++) {
-          CONST AC_ACPI_PCIE_WINDOW *Win = &Seg->Windows[SubIdx];
+          CONST AC_ACPI_PCIE_WINDOW *Win       = &Seg->Windows[SubIdx];
+          UINT64                     ArmIoAddr = (Win->CpuAddress >= SocBase) ? (Win->CpuAddress - SocBase) : 0ULL;
 
           AdtWriteLe32 (RangesBuf + Bytes + 0U, AdtPciWindowSpaceCode (Win->Type));
-          AdtWriteLe32 (RangesBuf + Bytes + 4U, (UINT32)(Win->PciAddress >> 32));
-          AdtWriteLe32 (RangesBuf + Bytes + 8U, (UINT32)(Win->PciAddress & 0xFFFFFFFFULL));
-          AdtWriteLe32 (RangesBuf + Bytes + 12U, (UINT32)(Win->CpuAddress >> 32));
-          AdtWriteLe32 (RangesBuf + Bytes + 16U, (UINT32)(Win->CpuAddress & 0xFFFFFFFFULL));
-          AdtWriteLe32 (RangesBuf + Bytes + 20U, (UINT32)(Win->Length >> 32));
-          AdtWriteLe32 (RangesBuf + Bytes + 24U, (UINT32)(Win->Length & 0xFFFFFFFFULL));
+          AdtWriteLe64 (RangesBuf + Bytes + 4U, Win->PciAddress);
+          AdtWriteLe64 (RangesBuf + Bytes + 12U, ArmIoAddr);
+          AdtWriteLe64 (RangesBuf + Bytes + 20U, Win->Length);
           Bytes += 28U;
         }
 
@@ -339,12 +337,18 @@ AdtPopulatePcieAndDevices (IN OUT AC_ADT_TREE *Tree, IN CONST AC_ACPI_PLATFORM_I
         }
       }
 
-      /* Standard PCI interrupt-map: (bdf, 0, 0, pin, gic_phandle, gic_type, gic_num, gic_flags). */
+      /* PCI interrupt-map: use 1-cell vAIC SPIs when EL2 virtual AIC is active, else 3-cell GIC. */
       if (Seg->PrtCount > 0U) {
-        UINT8  MapBuf[AC_ACPI_MAX_PCIE_PRT * 32U];
-        UINT8  MaskBuf[16];
-        UINT32 PrtLimit = (Seg->PrtCount <= AC_ACPI_MAX_PCIE_PRT) ? Seg->PrtCount : AC_ACPI_MAX_PCIE_PRT;
-        UINT32 Bytes    = 0U;
+        BOOLEAN UseAic = ((BootCtx != NULL) && (BootCtx->VirtualMmioBase != 0ULL));
+        UINT8   MapBuf[AC_ACPI_MAX_PCIE_PRT * 32U];
+        UINT8   MaskBuf[16];
+        UINT32  PrtLimit = (Seg->PrtCount <= AC_ACPI_MAX_PCIE_PRT) ? Seg->PrtCount : AC_ACPI_MAX_PCIE_PRT;
+        UINT32  Bytes    = 0U;
+        UINT32  PinSpis[4];
+        BOOLEAN HasPinSpi[4];
+
+        ZeroMem (PinSpis, sizeof (PinSpis));
+        ZeroMem (HasPinSpi, sizeof (HasPinSpi));
 
         AdtWriteLe32 (MaskBuf + 0U, 0x0000F800U); /* Device number bits [15:11] */
         AdtWriteLe32 (MaskBuf + 4U, 0U);
@@ -363,14 +367,52 @@ AdtPopulatePcieAndDevices (IN OUT AC_ADT_TREE *Tree, IN CONST AC_ACPI_PLATFORM_I
           AdtWriteLe32 (MapBuf + Bytes + 4U, 0U);
           AdtWriteLe32 (MapBuf + Bytes + 8U, 0U);
           AdtWriteLe32 (MapBuf + Bytes + 12U, (UINT32)Prt->Pin + 1U);
-          AdtWriteLe32 (MapBuf + Bytes + 16U, ADT_GIC_PHANDLE);
-          AdtEncodeGicInterrupt3 (MapBuf + Bytes + 20U, Prt->Gsiv, Prt->Flags);
-          Bytes += 32U;
+          if (UseAic) {
+            UINT32 Spi = (Prt->Gsiv >= 32U) ? (Prt->Gsiv - 32U) : Prt->Gsiv;
+
+            AdtWriteLe32 (MapBuf + Bytes + 16U, ADT_AIC_PHANDLE);
+            AdtWriteLe32 (MapBuf + Bytes + 20U, Spi);
+            Bytes += 24U;
+
+            if ((Prt->Pin < 4U) && !HasPinSpi[Prt->Pin]) {
+              PinSpis[Prt->Pin]   = Spi;
+              HasPinSpi[Prt->Pin] = TRUE;
+            }
+          } else {
+            AdtWriteLe32 (MapBuf + Bytes + 16U, ADT_GIC_PHANDLE);
+            AdtEncodeGicInterrupt3 (MapBuf + Bytes + 20U, Prt->Gsiv, Prt->Flags);
+            Bytes += 32U;
+          }
         }
 
         Status = AcAdtSetProperty (Tree, Node, "interrupt-map", MapBuf, Bytes);
         if (RETURN_ERROR (Status)) {
           return Status;
+        }
+
+        if (UseAic) {
+          UINT8  IrqBuf[16];
+          UINT32 IrqBytes = 0U;
+          UINT32 PinIdx;
+
+          for (PinIdx = 0U; PinIdx < 4U; PinIdx++) {
+            if (HasPinSpi[PinIdx]) {
+              AdtWriteLe32 (IrqBuf + IrqBytes, PinSpis[PinIdx]);
+              IrqBytes += 4U;
+            }
+          }
+
+          if (IrqBytes > 0U) {
+            Status = AcAdtSetPropertyU32 (Tree, Node, "interrupt-parent", ADT_AIC_PHANDLE);
+            if (RETURN_ERROR (Status)) {
+              return Status;
+            }
+
+            Status = AcAdtSetProperty (Tree, Node, "interrupts", IrqBuf, IrqBytes);
+            if (RETURN_ERROR (Status)) {
+              return Status;
+            }
+          }
         }
       }
 

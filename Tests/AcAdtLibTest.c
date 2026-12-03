@@ -494,9 +494,16 @@ TestAcpiMappingAndOverlay (VOID)
           (ReadLe64 ((CONST UINT8 *)Data) == (0x4010000000ULL - 0x09000000ULL)) &&
           (ReadLe64 ((CONST UINT8 *)Data + 8U) == 0x10000000ULL));
   assert ((AcAdtGetProperty (Node, "ranges", &Data, &Size) == RETURN_SUCCESS) && (Size == 28U) &&
-          (ReadLe32 ((CONST UINT8 *)Data + 0U) == 0x02000000U));
-  assert ((AcAdtGetProperty (Node, "interrupt-map", &Data, &Size) == RETURN_SUCCESS) && (Size == 32U) &&
-          (ReadLe32 ((CONST UINT8 *)Data + 24U) == 4U));
+          (ReadLe32 ((CONST UINT8 *)Data + 0U) == 0x02000000U) &&
+          (ReadLe64 ((CONST UINT8 *)Data + 4U) == 0x10000000ULL) &&
+          (ReadLe64 ((CONST UINT8 *)Data + 12U) == (0x10000000ULL - 0x09000000ULL)) &&
+          (ReadLe64 ((CONST UINT8 *)Data + 20U) == 0x2EFF0000ULL));
+  assert ((AcAdtGetProperty (Node, "interrupt-map", &Data, &Size) == RETURN_SUCCESS) && (Size == 24U) &&
+          (ReadLe32 ((CONST UINT8 *)Data + 16U) == 2U) && (ReadLe32 ((CONST UINT8 *)Data + 20U) == 4U));
+  assert ((AcAdtGetProperty (Node, "interrupt-parent", &Data, &Size) == RETURN_SUCCESS) && (Size == 4U) &&
+          (ReadLe32 ((CONST UINT8 *)Data) == 2U));
+  assert ((AcAdtGetProperty (Node, "interrupts", &Data, &Size) == RETURN_SUCCESS) && (Size == 4U) &&
+          (ReadLe32 ((CONST UINT8 *)Data) == 4U));
   assert ((AcAdtGetProperty (Node, "iort-its-id", &Data, &Size) == RETURN_SUCCESS) &&
           (ReadLe32 ((CONST UINT8 *)Data) == 7U));
   assert (AcAdtGetProperty (Node, "dma-coherent", &Data, &Size) == RETURN_SUCCESS);
@@ -506,7 +513,8 @@ TestAcpiMappingAndOverlay (VOID)
   assert ((AcAdtGetProperty (Node, "vendor-id", &Data, &Size) == RETURN_SUCCESS) &&
           (ReadLe32 ((CONST UINT8 *)Data) == 0x1AF4U));
   assert ((AcAdtGetProperty (Node, "assigned-addresses", &Data, &Size) == RETURN_SUCCESS) && (Size == 20U) &&
-          (ReadLe32 ((CONST UINT8 *)Data + 8U) == 0x10040000U) && (ReadLe32 ((CONST UINT8 *)Data + 16U) == 0x4000U));
+          (ReadLe64 ((CONST UINT8 *)Data + 4U) == 0x10040000ULL) &&
+          (ReadLe64 ((CONST UINT8 *)Data + 12U) == 0x4000ULL));
   assert (AcAdtGetProperty (Node, "msix-capable", &Data, &Size) == RETURN_SUCCESS);
 
   // Verify /arm-io/acpi-dev0
