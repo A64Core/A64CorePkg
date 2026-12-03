@@ -1027,6 +1027,10 @@ AcHandoffBootUefi (IN VOID *ImageHandle, IN CONST VOID *KernelRaw, IN UINTN Kern
   BootCtx.PciDevices         = PciDevices;
   BootCtx.PciDeviceCount     = PciDeviceCount;
   BootCtx.VirtualMmioBase    = VmmioPhysBase;
+  BootCtx.NvramAdds          = Params->NvramAdds;
+  BootCtx.NvramAddCount      = Params->NvramAddCount;
+  BootCtx.NvramDeletes       = Params->NvramDeletes;
+  BootCtx.NvramDeleteCount   = Params->NvramDeleteCount;
   BootCtx.Platform           = Params->Platform;
 
   if ((gST != NULL) && (gST->RuntimeServices != NULL) && (gST->RuntimeServices->GetTime != NULL)) {

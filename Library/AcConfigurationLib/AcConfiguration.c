@@ -53,7 +53,11 @@ AcConfigInitDefaults (IN CONST AC_CONFIG_MEM_OPS *MemOps, OUT AC_GLOBAL_CONFIG *
   Config->Boot.HandoffMode = AcBootHandoffAuto;
   CopyAsciiTrunc (Config->Boot.MonitorPath, sizeof (Config->Boot.MonitorPath), "Monitor/A64CoreMonitor.bin");
   CopyAsciiTrunc (Config->Boot.TcbLaunchPath, sizeof (Config->Boot.TcbLaunchPath), "TcbLaunch/tcblaunch.exe");
-  Config->Boot.BootArgs[0] = '\0';
+
+  Config->Nvram.AddCount    = 0U;
+  Config->Nvram.Adds        = NULL;
+  Config->Nvram.DeleteCount = 0U;
+  Config->Nvram.Deletes     = NULL;
 
   Config->Video.Override    = FALSE;
   Config->Video.BaseAddress = 0ULL;
@@ -605,11 +609,134 @@ ParseBootSection (IN CONST AC_PLIST_NODE *BootDict, OUT AC_GLOBAL_CONFIG *Config
   if (Str != NULL) {
     CopyAsciiTrunc (Config->Boot.TcbLaunchPath, sizeof (Config->Boot.TcbLaunchPath), Str);
   }
+}
 
-  Str = AcPlistDictGetString (BootDict, "BootArgs");
-  if (Str != NULL) {
-    CopyAsciiTrunc (Config->Boot.BootArgs, sizeof (Config->Boot.BootArgs), Str);
+/**
+  Parse the optional NVRAM section (NVRAM.Add flat dictionary and NVRAM.Delete key array).
+**/
+STATIC
+RETURN_STATUS
+ParseNvramSection (IN CONST AC_PLIST_NODE *NvramDict, OUT AC_GLOBAL_CONFIG *Config)
+{
+  CONST AC_PLIST_NODE *AddDict;
+  CONST AC_PLIST_NODE *DelArr;
+  UINTN                Idx;
+  UINT32               AddOut;
+  UINT32               DelOut;
+  RETURN_STATUS        Status;
+
+  if ((NvramDict == NULL) || (NvramDict->Type != AcPlistTypeDict)) {
+    return RETURN_SUCCESS;
   }
+
+  AddDict = AcPlistDictGet (NvramDict, "Add");
+  if ((AddDict != NULL) && (AddDict->Type == AcPlistTypeDict) && (AddDict->u.Dict.Count > 0U)) {
+    if (AddDict->u.Dict.Count > MAX_UINT32) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Config->Nvram.Adds =
+      (AC_NVRAM_ENTRY *)AcConfigAllocZero (&Config->MemOps, AddDict->u.Dict.Count * sizeof (AC_NVRAM_ENTRY));
+    if (Config->Nvram.Adds == NULL) {
+      return RETURN_OUT_OF_RESOURCES;
+    }
+
+    AddOut = 0U;
+    for (Idx = 0U; Idx < AddDict->u.Dict.Count; Idx++) {
+      CONST CHAR8         *VarName = AddDict->u.Dict.Entries[Idx].Key;
+      CONST AC_PLIST_NODE *ValNode = AddDict->u.Dict.Entries[Idx].Value;
+      AC_NVRAM_ENTRY      *Dst;
+      UINT8                IntBuf[8];
+
+      if ((VarName == NULL) || (VarName[0] == '\0') || (ValNode == NULL)) {
+        continue;
+      }
+
+      Dst = &Config->Nvram.Adds[AddOut];
+      CopyAsciiTrunc (Dst->Name, sizeof (Dst->Name), VarName);
+      Dst->IsString = FALSE;
+      Status        = RETURN_SUCCESS;
+
+      if (ValNode->Type == AcPlistTypeString) {
+        CONST CHAR8 *StrVal = (ValNode->u.String.Value != NULL) ? ValNode->u.String.Value : "";
+        Dst->IsString       = TRUE;
+        Status =
+          DupDataBytes (&Config->MemOps, (CONST UINT8 *)StrVal, ValNode->u.String.Length + 1U, &Dst->Data, &Dst->Size);
+      } else if (ValNode->Type == AcPlistTypeData) {
+        Status = DupDataBytes (&Config->MemOps, ValNode->u.Data.Bytes, ValNode->u.Data.Size, &Dst->Data, &Dst->Size);
+      } else if (ValNode->Type == AcPlistTypeInteger) {
+        UINT64 UVal = (UINT64)ValNode->u.Integer;
+        UINTN  ByteLen;
+
+        if ((ValNode->u.Integer >= 0) && (UVal <= 0xFFFFFFFFULL)) {
+          IntBuf[0] = (UINT8)(UVal & 0xFFULL);
+          IntBuf[1] = (UINT8)((UVal >> 8) & 0xFFULL);
+          IntBuf[2] = (UINT8)((UVal >> 16) & 0xFFULL);
+          IntBuf[3] = (UINT8)((UVal >> 24) & 0xFFULL);
+          ByteLen   = 4U;
+        } else {
+          IntBuf[0] = (UINT8)(UVal & 0xFFULL);
+          IntBuf[1] = (UINT8)((UVal >> 8) & 0xFFULL);
+          IntBuf[2] = (UINT8)((UVal >> 16) & 0xFFULL);
+          IntBuf[3] = (UINT8)((UVal >> 24) & 0xFFULL);
+          IntBuf[4] = (UINT8)((UVal >> 32) & 0xFFULL);
+          IntBuf[5] = (UINT8)((UVal >> 40) & 0xFFULL);
+          IntBuf[6] = (UINT8)((UVal >> 48) & 0xFFULL);
+          IntBuf[7] = (UINT8)((UVal >> 56) & 0xFFULL);
+          ByteLen   = 8U;
+        }
+
+        Status = DupDataBytes (&Config->MemOps, IntBuf, ByteLen, &Dst->Data, &Dst->Size);
+      } else if (ValNode->Type == AcPlistTypeBoolean) {
+        IntBuf[0] = ValNode->u.Boolean ? 1U : 0U;
+        IntBuf[1] = 0U;
+        IntBuf[2] = 0U;
+        IntBuf[3] = 0U;
+        Status    = DupDataBytes (&Config->MemOps, IntBuf, 4U, &Dst->Data, &Dst->Size);
+      } else {
+        continue;
+      }
+
+      if (RETURN_ERROR (Status)) {
+        Config->Nvram.AddCount = AddOut + 1U;
+        return Status;
+      }
+
+      AddOut++;
+    }
+
+    Config->Nvram.AddCount = AddOut;
+  }
+
+  DelArr = AcPlistDictGet (NvramDict, "Delete");
+  if ((DelArr != NULL) && (DelArr->Type == AcPlistTypeArray) && (DelArr->u.Array.Count > 0U)) {
+    if (DelArr->u.Array.Count > MAX_UINT32) {
+      return RETURN_INVALID_PARAMETER;
+    }
+
+    Config->Nvram.Deletes = (CHAR8 (*)[AC_CONFIG_MAX_IDENT_SIZE])AcConfigAllocZero (
+      &Config->MemOps, DelArr->u.Array.Count * sizeof (*Config->Nvram.Deletes));
+    if (Config->Nvram.Deletes == NULL) {
+      return RETURN_OUT_OF_RESOURCES;
+    }
+
+    DelOut = 0U;
+    for (Idx = 0U; Idx < DelArr->u.Array.Count; Idx++) {
+      CONST AC_PLIST_NODE *Item = DelArr->u.Array.Items[Idx];
+
+      if ((Item == NULL) || (Item->Type != AcPlistTypeString) || (Item->u.String.Value == NULL) ||
+          (Item->u.String.Value[0] == '\0')) {
+        continue;
+      }
+
+      CopyAsciiTrunc (Config->Nvram.Deletes[DelOut], sizeof (Config->Nvram.Deletes[DelOut]), Item->u.String.Value);
+      DelOut++;
+    }
+
+    Config->Nvram.DeleteCount = DelOut;
+  }
+
+  return RETURN_SUCCESS;
 }
 
 /**
@@ -1051,6 +1178,10 @@ AcConfigParse (IN CONST AC_CONFIG_MEM_OPS *MemOps, IN CONST VOID *XmlBuffer, IN 
   }
 
   if (!RETURN_ERROR (Status)) {
+    Status = ParseNvramSection (AcPlistDictGet (Root, "NVRAM"), Config);
+  }
+
+  if (!RETURN_ERROR (Status)) {
     Status = ParseAdtSection (AcPlistDictGet (Root, "ADT"), Config);
   }
 
@@ -1110,6 +1241,22 @@ AcConfigFree (IN OUT AC_GLOBAL_CONFIG *Config)
     AcConfigFreeBuf (&Config->MemOps, Config->Kernel.TrustCaches);
     Config->Kernel.TrustCaches     = NULL;
     Config->Kernel.TrustCacheCount = 0U;
+  }
+
+  if (Config->Nvram.Adds != NULL) {
+    for (Idx = 0U; Idx < Config->Nvram.AddCount; Idx++) {
+      AcConfigFreeBuf (&Config->MemOps, Config->Nvram.Adds[Idx].Data);
+    }
+
+    AcConfigFreeBuf (&Config->MemOps, Config->Nvram.Adds);
+    Config->Nvram.Adds     = NULL;
+    Config->Nvram.AddCount = 0U;
+  }
+
+  if (Config->Nvram.Deletes != NULL) {
+    AcConfigFreeBuf (&Config->MemOps, Config->Nvram.Deletes);
+    Config->Nvram.Deletes     = NULL;
+    Config->Nvram.DeleteCount = 0U;
   }
 
   if (Config->Adt.Adds != NULL) {

@@ -420,6 +420,11 @@ AcExecuteBootEntry (IN EFI_HANDLE ImageHandle, IN EFI_HANDLE DeviceHandle, IN CO
   UINT32                  AdtFileBufCount;
   CONST CHAR8           **AdtDeletes;
   UINT32                  AdtDeleteCount;
+  AC_ADT_NVRAM_ENTRY     *NvramAdds;
+  UINT32                  NvramAddCount;
+  CONST CHAR8           **NvramDeletes;
+  UINT32                  NvramDeleteCount;
+  CHAR8                   NvramBootArgs[AC_XNU_BOOT_LINE_LENGTH];
   CHAR8                   UuidAscii[40];
   CHAR8                   BootObjectsAscii[AC_MAX_PATH_CHARS];
   CHAR8                   RecoveryDmgUnix[AC_MAX_PATH_CHARS];
@@ -469,6 +474,11 @@ AcExecuteBootEntry (IN EFI_HANDLE ImageHandle, IN EFI_HANDLE DeviceHandle, IN CO
   AdtFileBufCount      = 0U;
   AdtDeletes           = NULL;
   AdtDeleteCount       = 0U;
+  NvramAdds            = NULL;
+  NvramAddCount        = 0U;
+  NvramDeletes         = NULL;
+  NvramDeleteCount     = 0U;
+  NvramBootArgs[0]     = '\0';
 
   if (Entry->SimpleFs == NULL) {
     Print (L"Error: Preboot filesystem handle unavailable.\r\n");
@@ -573,8 +583,31 @@ AcExecuteBootEntry (IN EFI_HANDLE ImageHandle, IN EFI_HANDLE DeviceHandle, IN CO
       Params.Mode = AcHandoffModeAuto;
     }
 
-    if (Config->Boot.BootArgs[0] != '\0') {
-      Params.CommandLine = Config->Boot.BootArgs;
+    if ((Config->Nvram.AddCount > 0U) && (Config->Nvram.Adds != NULL)) {
+      UINT32 Idx;
+
+      for (Idx = 0U; Idx < Config->Nvram.AddCount; Idx++) {
+        CONST AC_NVRAM_ENTRY *EntryVar = &Config->Nvram.Adds[Idx];
+
+        if ((AsciiStrCmp (EntryVar->Name, "boot-args") == 0) && (EntryVar->Data != NULL) && (EntryVar->Size > 0U)) {
+          UINT32 CopyLen = EntryVar->Size;
+
+          if (EntryVar->IsString && (EntryVar->Data[CopyLen - 1U] == 0U)) {
+            CopyLen--;
+          }
+
+          if (CopyLen >= sizeof (NvramBootArgs)) {
+            CopyLen = (UINT32)(sizeof (NvramBootArgs) - 1U);
+          }
+
+          CopyMem (NvramBootArgs, EntryVar->Data, CopyLen);
+          NvramBootArgs[CopyLen] = '\0';
+        }
+      }
+
+      if (NvramBootArgs[0] != '\0') {
+        Params.CommandLine = NvramBootArgs;
+      }
     }
 
     if ((Entry->Type == AcBootEntryRecovery) && (Entry->RecoveryDmgPath[0] != L'\0')) {
@@ -888,6 +921,39 @@ AcExecuteBootEntry (IN EFI_HANDLE ImageHandle, IN EFI_HANDLE DeviceHandle, IN CO
       }
     }
 
+    if ((Config->Nvram.AddCount > 0U) && (Config->Nvram.Adds != NULL)) {
+      NvramAdds = (AC_ADT_NVRAM_ENTRY *)AllocateZeroPool (Config->Nvram.AddCount * sizeof (AC_ADT_NVRAM_ENTRY));
+      if (NvramAdds != NULL) {
+        UINT32 Idx;
+
+        for (Idx = 0U; Idx < Config->Nvram.AddCount; Idx++) {
+          NvramAdds[Idx].Name     = Config->Nvram.Adds[Idx].Name;
+          NvramAdds[Idx].Data     = Config->Nvram.Adds[Idx].Data;
+          NvramAdds[Idx].Size     = Config->Nvram.Adds[Idx].Size;
+          NvramAdds[Idx].IsString = Config->Nvram.Adds[Idx].IsString;
+        }
+
+        NvramAddCount        = Config->Nvram.AddCount;
+        Params.NvramAddCount = NvramAddCount;
+        Params.NvramAdds     = NvramAdds;
+      }
+    }
+
+    if ((Config->Nvram.DeleteCount > 0U) && (Config->Nvram.Deletes != NULL)) {
+      NvramDeletes = (CONST CHAR8 **)AllocateZeroPool (Config->Nvram.DeleteCount * sizeof (CONST CHAR8 *));
+      if (NvramDeletes != NULL) {
+        UINT32 Idx;
+
+        for (Idx = 0U; Idx < Config->Nvram.DeleteCount; Idx++) {
+          NvramDeletes[Idx] = Config->Nvram.Deletes[Idx];
+        }
+
+        NvramDeleteCount        = Config->Nvram.DeleteCount;
+        Params.NvramDeleteCount = NvramDeleteCount;
+        Params.NvramDeletes     = NvramDeletes;
+      }
+    }
+
     if (Config->Debug.UsbDebug.Enabled && (Config->Debug.UsbDebug.ControllerBase != 0ULL)) {
       Params.UsbDebug.Enabled        = TRUE;
       Params.UsbDebug.ControllerBase = Config->Debug.UsbDebug.ControllerBase;
@@ -910,6 +976,12 @@ AcExecuteBootEntry (IN EFI_HANDLE ImageHandle, IN EFI_HANDLE DeviceHandle, IN CO
   Print (L"\r\nHandoff failed (0x%lx). Press any key to return.\r\n", (UINT64)HandoffStatus);
 
 DoneWait:
+  if (NvramDeletes != NULL) {
+    FreePool (NvramDeletes);
+  }
+  if (NvramAdds != NULL) {
+    FreePool (NvramAdds);
+  }
   if (AdtDeletes != NULL) {
     FreePool (AdtDeletes);
   }

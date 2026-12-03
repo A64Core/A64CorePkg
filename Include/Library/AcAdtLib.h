@@ -103,31 +103,42 @@ typedef struct {
 } AC_ADT_PLATFORM_INFO;
 
 typedef struct {
-  UINT64                   TimebaseFrequency;
-  UINT64                   ClockFrequency;
-  UINT64                   DramBase;
-  UINT64                   MemorySize;
-  UINT64                   BootCpuMpidr;
-  CONST CHAR8             *Compatible;
-  CONST CHAR8             *Model;
-  CONST CHAR8             *BootUuid;
-  CONST CHAR8             *RootMatching;
-  CONST CHAR8             *BootObjectsPath;
-  CONST CHAR8             *OsEnvironment;
-  CONST CHAR8             *SecureBootHashName;
-  CONST UINT8             *SecureBootHashBlob;
-  UINT32                   SecureBootHashSize;
-  CONST UINT8             *RandomSeed;
-  UINT32                   RandomSeedSize;
-  CONST AC_ADT_PCI_DEVICE *PciDevices;
-  UINT32                   PciDeviceCount;
-  UINT64                   VirtualMmioBase;
-  UINT64                   MinArmIoPhysBase;
-  BOOLEAN                  HasBootTimeUtc;
-  UINT64                   BootTimeUtc;
-  UINT64                   BootTimeCntvct;
-  INT32                    BootTimeZoneMinutes;
-  AC_ADT_PLATFORM_INFO     Platform;
+  CONST CHAR8 *Name;
+  CONST UINT8 *Data;
+  UINT32       Size;
+  BOOLEAN      IsString;
+} AC_ADT_NVRAM_ENTRY;
+
+typedef struct {
+  UINT64                    TimebaseFrequency;
+  UINT64                    ClockFrequency;
+  UINT64                    DramBase;
+  UINT64                    MemorySize;
+  UINT64                    BootCpuMpidr;
+  CONST CHAR8              *Compatible;
+  CONST CHAR8              *Model;
+  CONST CHAR8              *BootUuid;
+  CONST CHAR8              *RootMatching;
+  CONST CHAR8              *BootObjectsPath;
+  CONST CHAR8              *OsEnvironment;
+  CONST CHAR8              *SecureBootHashName;
+  CONST UINT8              *SecureBootHashBlob;
+  UINT32                    SecureBootHashSize;
+  CONST UINT8              *RandomSeed;
+  UINT32                    RandomSeedSize;
+  CONST AC_ADT_PCI_DEVICE  *PciDevices;
+  UINT32                    PciDeviceCount;
+  UINT64                    VirtualMmioBase;
+  UINT64                    MinArmIoPhysBase;
+  BOOLEAN                   HasBootTimeUtc;
+  UINT64                    BootTimeUtc;
+  UINT64                    BootTimeCntvct;
+  INT32                     BootTimeZoneMinutes;
+  CONST AC_ADT_NVRAM_ENTRY *NvramAdds;
+  UINT32                    NvramAddCount;
+  CONST CHAR8 * CONST * NvramDeletes;
+  UINT32               NvramDeleteCount;
+  AC_ADT_PLATFORM_INFO Platform;
 } AC_ADT_BOOT_CONTEXT;
 
 /**

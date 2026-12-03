@@ -32,15 +32,33 @@ AdtChrpHeaderChecksum (IN CONST UINT8 *Hdr)
 }
 
 /**
+  Finalize Adler-32 checksum over [20 .. Size) stored little-endian at offset 16.
+**/
+STATIC
+VOID
+AdtChrpUpdateAdler32 (IN OUT UINT8 *Buf, IN UINT32 Size)
+{
+  UINT32 S1;
+  UINT32 S2;
+  UINT32 Idx;
+
+  S1 = 1U;
+  S2 = 0U;
+  for (Idx = 20U; Idx < Size; Idx++) {
+    S1 = (S1 + (UINT32)Buf[Idx]) % 65521U;
+    S2 = (S2 + S1) % 65521U;
+  }
+
+  AdtWriteLe32 (Buf + 16U, (S2 << 16) | S1);
+}
+
+/**
   Initialize an empty standards-compliant CHRP v1 NVRAM bank image.
 **/
 STATIC
 VOID
 AdtInitEmptyChrpNvram (OUT UINT8 *Buf, IN UINT32 Size)
 {
-  UINT32 S1;
-  UINT32 S2;
-  UINT32 Idx;
   UINT16 CommonBlocks;
 
   if ((Buf == NULL) || (Size < 0x40U)) {
@@ -68,14 +86,322 @@ AdtInitEmptyChrpNvram (OUT UINT8 *Buf, IN UINT32 Size)
   Buf[0x21U] = AdtChrpHeaderChecksum (Buf + 0x20U);
 
   /* 3. Adler-32 over [20 .. Size) stored little-endian at offset 16. */
-  S1 = 1U;
-  S2 = 0U;
-  for (Idx = 20U; Idx < Size; Idx++) {
-    S1 = (S1 + (UINT32)Buf[Idx]) % 65521U;
-    S2 = (S2 + S1) % 65521U;
+  AdtChrpUpdateAdler32 (Buf, Size);
+}
+
+STATIC
+UINTN
+AdtNvramStrLen (IN CONST CHAR8 *Str)
+{
+  UINTN Len;
+
+  if (Str == NULL) {
+    return 0U;
   }
 
-  AdtWriteLe32 (Buf + 16U, (S2 << 16) | S1);
+  Len = 0U;
+  while (Str[Len] != '\0') {
+    Len++;
+  }
+
+  return Len;
+}
+
+STATIC
+BOOLEAN
+AdtNvramStrEq (IN CONST CHAR8 *A, IN CONST CHAR8 *B)
+{
+  UINTN Idx;
+
+  if ((A == NULL) || (B == NULL)) {
+    return FALSE;
+  }
+
+  Idx = 0U;
+  while ((A[Idx] != '\0') && (A[Idx] == B[Idx])) {
+    Idx++;
+  }
+
+  return (A[Idx] == B[Idx]);
+}
+
+STATIC
+BOOLEAN
+AdtChrpKeyMatchesLen (IN CONST CHAR8 *Key, IN UINTN KeyLen, IN CONST CHAR8 *Target)
+{
+  UINTN Idx;
+
+  if ((Key == NULL) || (Target == NULL)) {
+    return FALSE;
+  }
+
+  for (Idx = 0U; Idx < KeyLen; Idx++) {
+    if ((Target[Idx] == '\0') || (Key[Idx] != Target[Idx])) {
+      return FALSE;
+    }
+  }
+
+  return (Target[KeyLen] == '\0');
+}
+
+/**
+  Compute CHRP-escaped byte length for an NVRAM value per XNU IODTNVRAM rules.
+**/
+STATIC
+UINTN
+AdtChrpEscapedSize (IN CONST UINT8 *Data, IN UINT32 Size)
+{
+  UINTN  OutLen;
+  UINT32 Idx;
+
+  if ((Data == NULL) || (Size == 0U)) {
+    return 0U;
+  }
+
+  OutLen = 0U;
+  Idx    = 0U;
+  while (Idx < Size) {
+    UINT8 Byte = Data[Idx];
+
+    if (Byte == 0x00U) {
+      UINT32 Run = 1U;
+      while (((Idx + Run) < Size) && (Data[Idx + Run] == 0x00U) && (Run < 0x7FU)) {
+        Run++;
+      }
+
+      OutLen += 2U;
+      Idx += Run;
+    } else if (Byte >= 0x80U) {
+      OutLen += 2U;
+      Idx++;
+    } else {
+      OutLen += 1U;
+      Idx++;
+    }
+  }
+
+  return OutLen;
+}
+
+/**
+  Append one NUL-terminated "name=escaped_value" record into the CHRP common partition.
+**/
+STATIC
+BOOLEAN
+AdtChrpAppendEntry (IN OUT UINT8 *Buf, IN UINT32 CommonEnd, IN OUT UINT32 *Cursor, IN CONST CHAR8 *Name,
+                    IN CONST UINT8 *Data, IN UINT32 Size)
+{
+  UINTN  NameLen;
+  UINTN  EscLen;
+  UINTN  Need;
+  UINT32 Pos;
+  UINT32 Idx;
+
+  if ((Buf == NULL) || (Cursor == NULL) || (Name == NULL) || (Name[0] == '\0')) {
+    return FALSE;
+  }
+
+  NameLen = AdtNvramStrLen (Name);
+  EscLen  = AdtChrpEscapedSize (Data, Size);
+  Need    = NameLen + 1U + EscLen + 1U;
+  if ((*Cursor > CommonEnd) || (Need > (UINTN)(CommonEnd - *Cursor))) {
+    return FALSE;
+  }
+
+  Pos = *Cursor;
+  CopyMem (Buf + Pos, Name, NameLen);
+  Pos += (UINT32)NameLen;
+  Buf[Pos++] = (UINT8)'=';
+
+  Idx = 0U;
+  while (Idx < Size) {
+    UINT8 Byte = Data[Idx];
+
+    if (Byte == 0x00U) {
+      UINT32 Run = 1U;
+      while (((Idx + Run) < Size) && (Data[Idx + Run] == 0x00U) && (Run < 0x7FU)) {
+        Run++;
+      }
+
+      Buf[Pos++] = 0xFFU;
+      Buf[Pos++] = (UINT8)(0x80U | Run);
+      Idx += Run;
+    } else if (Byte >= 0x80U) {
+      Buf[Pos++] = 0xFFU;
+      Buf[Pos++] = (UINT8)(Byte & 0x7FU);
+      Idx++;
+    } else {
+      Buf[Pos++] = Byte;
+      Idx++;
+    }
+  }
+
+  Buf[Pos++] = 0x00U;
+  *Cursor    = Pos;
+  return TRUE;
+}
+
+/**
+  Build or update /chosen/nvram-proxy-data and synchronize /options with BootCtx NVRAM overlays.
+**/
+STATIC
+RETURN_STATUS
+AdtApplyNvramOverlays (IN OUT AC_ADT_TREE *Tree, IN AC_ADT_NODE *ChosenNode, IN AC_ADT_NODE *OptionsNode,
+                       IN CONST AC_ADT_BOOT_CONTEXT *BootCtx OPTIONAL)
+{
+  CONST VOID   *ExistingData;
+  UINT32        ExistingSize;
+  BOOLEAN       HasExisting;
+  BOOLEAN       HasOverlay;
+  UINT32        BankSize;
+  UINT8        *NvramBuf;
+  UINT32        CommonEnd;
+  UINT32        Cursor;
+  UINT32        Idx;
+  RETURN_STATUS Status;
+
+  ExistingData = NULL;
+  ExistingSize = 0U;
+  HasExisting  = !RETURN_ERROR (AcAdtGetProperty (ChosenNode, "nvram-proxy-data", &ExistingData, &ExistingSize)) &&
+                 (ExistingData != NULL) && (ExistingSize >= 0x40U);
+  HasOverlay   = (BootCtx != NULL) && (((BootCtx->NvramDeleteCount > 0U) && (BootCtx->NvramDeletes != NULL)) ||
+                                       ((BootCtx->NvramAddCount > 0U) && (BootCtx->NvramAdds != NULL)));
+
+  if (HasExisting && !HasOverlay) {
+    return RETURN_SUCCESS;
+  }
+
+  BankSize =
+    (HasExisting && (ExistingSize >= 0x40U) && ((ExistingSize & 0xFU) == 0U)) ? ExistingSize : ADT_NVRAM_BANK_SIZE;
+  NvramBuf = (UINT8 *)AdtAllocZero (&Tree->MemOps, BankSize);
+  if (NvramBuf == NULL) {
+    return RETURN_OUT_OF_RESOURCES;
+  }
+
+  AdtInitEmptyChrpNvram (NvramBuf, BankSize);
+  CommonEnd = BankSize;
+  Cursor    = 0x30U;
+
+  /* Preserve non-deleted/non-overridden records from any existing CHRP v1 common partition. */
+  if (HasExisting && (((CONST UINT8 *)ExistingData)[0] == 0x5AU) && (((CONST UINT8 *)ExistingData)[0x20U] == 0x70U)) {
+    CONST UINT8 *OldBuf = (CONST UINT8 *)ExistingData;
+    UINT32       OldCommonBlocks;
+    UINT32       OldCommonEnd;
+    UINT32       ScanPos;
+
+    CopyMem (NvramBuf + 20U, OldBuf + 20U, 4U);
+    OldCommonBlocks = (UINT32)OldBuf[0x22U] | ((UINT32)OldBuf[0x23U] << 8);
+    OldCommonEnd    = 0x20U + (OldCommonBlocks * 16U);
+    if (OldCommonEnd > ExistingSize) {
+      OldCommonEnd = ExistingSize;
+    }
+
+    ScanPos = 0x30U;
+    while ((ScanPos < OldCommonEnd) && (OldBuf[ScanPos] != 0x00U)) {
+      UINT32  RecStart = ScanPos;
+      UINT32  EqPos    = OldCommonEnd;
+      UINT32  RecEnd   = ScanPos;
+      BOOLEAN DropRec  = FALSE;
+
+      while ((RecEnd < OldCommonEnd) && (OldBuf[RecEnd] != 0x00U)) {
+        if ((EqPos == OldCommonEnd) && (OldBuf[RecEnd] == (UINT8)'=')) {
+          EqPos = RecEnd;
+        }
+
+        RecEnd++;
+      }
+
+      if ((EqPos > RecStart) && (EqPos < RecEnd)) {
+        CONST CHAR8 *KeyPtr = (CONST CHAR8 *)(OldBuf + RecStart);
+        UINTN        KeyLen = (UINTN)(EqPos - RecStart);
+
+        if ((BootCtx != NULL) && (BootCtx->NvramDeletes != NULL)) {
+          for (Idx = 0U; Idx < BootCtx->NvramDeleteCount; Idx++) {
+            if (AdtChrpKeyMatchesLen (KeyPtr, KeyLen, BootCtx->NvramDeletes[Idx])) {
+              DropRec = TRUE;
+              break;
+            }
+          }
+        }
+
+        if (!DropRec && (BootCtx != NULL) && (BootCtx->NvramAdds != NULL)) {
+          for (Idx = 0U; Idx < BootCtx->NvramAddCount; Idx++) {
+            if (AdtChrpKeyMatchesLen (KeyPtr, KeyLen, BootCtx->NvramAdds[Idx].Name)) {
+              DropRec = TRUE;
+              break;
+            }
+          }
+        }
+
+        if (!DropRec) {
+          UINT32 RecLen = (RecEnd - RecStart) + 1U;
+          if ((Cursor < CommonEnd) && (RecLen <= (CommonEnd - Cursor))) {
+            CopyMem (NvramBuf + Cursor, OldBuf + RecStart, RecLen - 1U);
+            NvramBuf[Cursor + RecLen - 1U] = 0x00U;
+            Cursor += RecLen;
+          }
+        }
+      }
+
+      ScanPos = (RecEnd < OldCommonEnd) ? (RecEnd + 1U) : OldCommonEnd;
+    }
+  }
+
+  /* Apply Delete list to /options node first (Delete-then-Add precedence). */
+  if ((BootCtx != NULL) && (OptionsNode != NULL) && (BootCtx->NvramDeletes != NULL)) {
+    for (Idx = 0U; Idx < BootCtx->NvramDeleteCount; Idx++) {
+      if ((BootCtx->NvramDeletes[Idx] != NULL) && (BootCtx->NvramDeletes[Idx][0] != '\0')) {
+        (VOID) AcAdtRemoveProperty (Tree, OptionsNode, BootCtx->NvramDeletes[Idx]);
+      }
+    }
+  }
+
+  /* Apply Add list to both CHRP common partition and /options node (last-write-wins on duplicate keys). */
+  if ((BootCtx != NULL) && (BootCtx->NvramAdds != NULL)) {
+    for (Idx = 0U; Idx < BootCtx->NvramAddCount; Idx++) {
+      CONST AC_ADT_NVRAM_ENTRY *Entry = &BootCtx->NvramAdds[Idx];
+      UINT32                    LaterIdx;
+      BOOLEAN                   Superseded;
+      UINT32                    ChrpValSize;
+
+      if ((Entry->Name == NULL) || (Entry->Name[0] == '\0')) {
+        continue;
+      }
+
+      Superseded = FALSE;
+      for (LaterIdx = Idx + 1U; LaterIdx < BootCtx->NvramAddCount; LaterIdx++) {
+        if ((BootCtx->NvramAdds[LaterIdx].Name != NULL) &&
+            AdtNvramStrEq (BootCtx->NvramAdds[LaterIdx].Name, Entry->Name)) {
+          Superseded = TRUE;
+          break;
+        }
+      }
+
+      if (Superseded) {
+        continue;
+      }
+
+      ChrpValSize = Entry->Size;
+      if (Entry->IsString && (ChrpValSize > 0U) && (Entry->Data != NULL) && (Entry->Data[ChrpValSize - 1U] == 0U)) {
+        ChrpValSize--;
+      }
+
+      (VOID) AdtChrpAppendEntry (NvramBuf, CommonEnd, &Cursor, Entry->Name, Entry->Data, ChrpValSize);
+
+      if (OptionsNode != NULL) {
+        Status = AcAdtSetProperty (Tree, OptionsNode, Entry->Name, Entry->Data, Entry->Size);
+        if (RETURN_ERROR (Status)) {
+          Tree->MemOps.Free (Tree->MemOps.Context, NvramBuf);
+          return Status;
+        }
+      }
+    }
+  }
+
+  AdtChrpUpdateAdler32 (NvramBuf, BankSize);
+  Status = AcAdtSetProperty (Tree, ChosenNode, "nvram-proxy-data", NvramBuf, BankSize);
+  Tree->MemOps.Free (Tree->MemOps.Context, NvramBuf);
+  return Status;
 }
 
 STATIC
@@ -451,20 +777,9 @@ AdtPopulatePlatform (IN OUT AC_ADT_TREE *Tree, IN CONST AC_ACPI_PLATFORM_INFO *A
     }
   }
 
-  if (AcAdtGetProperty (Node, "nvram-proxy-data", &ExistingData, &ExistingSize) == RETURN_NOT_FOUND) {
-    UINT8 *NvramBuf;
-
-    NvramBuf = (UINT8 *)AdtAllocZero (&Tree->MemOps, ADT_NVRAM_BANK_SIZE);
-    if (NvramBuf == NULL) {
-      return RETURN_OUT_OF_RESOURCES;
-    }
-
-    AdtInitEmptyChrpNvram (NvramBuf, ADT_NVRAM_BANK_SIZE);
-    Status = AcAdtSetProperty (Tree, Node, "nvram-proxy-data", NvramBuf, ADT_NVRAM_BANK_SIZE);
-    Tree->MemOps.Free (Tree->MemOps.Context, NvramBuf);
-    if (RETURN_ERROR (Status)) {
-      return Status;
-    }
+  Status = AdtApplyNvramOverlays (Tree, Node, AcAdtFindNodeByPath (Tree, "/options"), BootCtx);
+  if (RETURN_ERROR (Status)) {
+    return Status;
   }
 
   if ((BootCtx != NULL) && (BootCtx->Platform.CryptoHashMethod != NULL) &&

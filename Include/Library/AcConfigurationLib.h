@@ -88,8 +88,21 @@ typedef struct {
   AC_BOOT_HANDOFF_MODE HandoffMode;
   CHAR8                MonitorPath[AC_CONFIG_MAX_PATH_SIZE];
   CHAR8                TcbLaunchPath[AC_CONFIG_MAX_PATH_SIZE];
-  CHAR8                BootArgs[AC_CONFIG_MAX_ARGS_SIZE];
 } AC_BOOT_CONFIG;
+
+typedef struct {
+  CHAR8   Name[AC_CONFIG_MAX_IDENT_SIZE];
+  UINT8  *Data;
+  UINT32  Size;
+  BOOLEAN IsString;
+} AC_NVRAM_ENTRY;
+
+typedef struct {
+  UINT32          AddCount;
+  AC_NVRAM_ENTRY *Adds;
+  UINT32          DeleteCount;
+  CHAR8 (*Deletes)[AC_CONFIG_MAX_IDENT_SIZE];
+} AC_NVRAM_CONFIG;
 
 typedef struct {
   BOOLEAN Override;
@@ -254,6 +267,7 @@ typedef struct {
   AC_CONFIG_MEM_OPS     MemOps;
   AC_UEFI_CONFIG        Uefi;
   AC_BOOT_CONFIG        Boot;
+  AC_NVRAM_CONFIG       Nvram;
   AC_VIDEO_CONFIG       Video;
   AC_KERNEL_CONFIG      Kernel;
   AC_PLATFORM_CONFIG    Platform;

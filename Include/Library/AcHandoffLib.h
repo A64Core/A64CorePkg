@@ -295,6 +295,10 @@ typedef struct {
   CONST AC_HANDOFF_ADT_NODE    *AdtAdds;
   UINT32                        AdtDeleteCount;
   CONST CHAR8 * CONST * AdtDeletes;
+  UINT32                    NvramAddCount;
+  CONST AC_ADT_NVRAM_ENTRY *NvramAdds;
+  UINT32                    NvramDeleteCount;
+  CONST CHAR8 * CONST * NvramDeletes;
   AC_ADT_PLATFORM_INFO Platform;
   AC_HANDOFF_USB_DEBUG UsbDebug;
 } AC_HANDOFF_UEFI_PARAMS;

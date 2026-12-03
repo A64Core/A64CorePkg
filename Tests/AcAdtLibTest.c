@@ -738,6 +738,108 @@ TestPcieSegmentFiltering (VOID)
 }
 
 STATIC VOID
+TestChrpNvramAddDelete (VOID)
+{
+  AC_ADT_MEM_OPS        MemOps = {NULL, TestAlloc, TestFree};
+  AC_ADT_TREE          *Tree   = NULL;
+  AC_ACPI_PLATFORM_INFO Acpi;
+  AC_ADT_BOOT_CONTEXT   BootCtx;
+  AC_ADT_NODE          *Node;
+  CONST VOID           *Data;
+  UINT32                Size;
+  CONST UINT8           BootArgsVal[] = "-v keepsyms=1";
+  CONST UINT8           BinVal[]      = {0x00U, 0x00U, 0x41U, 0x80U, 0xFFU};
+  CONST UINT8           KeepVal[]     = "keep";
+  CONST UINT8           DropVal[]     = "drop";
+  AC_ADT_NVRAM_ENTRY    InitAdds[2]   = {
+    {"keep-var", KeepVal, sizeof (KeepVal), TRUE},
+    {"drop-var", DropVal, sizeof (DropVal), TRUE},
+  };
+  CONST CHAR8       *Deletes[2] = {"drop-var", "boot-args"};
+  AC_ADT_NVRAM_ENTRY Adds[2]    = {
+    {"boot-args", BootArgsVal, sizeof (BootArgsVal), TRUE},
+    {"bin-var", BinVal, sizeof (BinVal), FALSE},
+  };
+  CONST UINT8 *Bank;
+  UINT32       S1;
+  UINT32       S2;
+  UINT32       Idx;
+  CONST CHAR8 *P;
+  BOOLEAN      SawKeep;
+  BOOLEAN      SawBootArgs;
+  BOOLEAN      SawBin;
+
+  memset (&Acpi, 0, sizeof (Acpi));
+  Acpi.CpuCount      = 1U;
+  Acpi.Cpus[0].Mpidr = 0ULL;
+
+  // Pass 1: seed initial CHRP NVRAM bank with keep-var and drop-var.
+  assert (AcAdtCreate (&MemOps, &Tree) == RETURN_SUCCESS);
+  memset (&BootCtx, 0, sizeof (BootCtx));
+  BootCtx.NvramAdds     = InitAdds;
+  BootCtx.NvramAddCount = 2U;
+  assert (AcAdtPopulateFromAcpi (Tree, &Acpi, &BootCtx) == RETURN_SUCCESS);
+
+  // Pass 2: delete drop-var (and pre-existing boot-args), add boot-args + bin-var.
+  BootCtx.NvramDeletes     = Deletes;
+  BootCtx.NvramDeleteCount = 2U;
+  BootCtx.NvramAdds        = Adds;
+  BootCtx.NvramAddCount    = 2U;
+  assert (AcAdtPopulateFromAcpi (Tree, &Acpi, &BootCtx) == RETURN_SUCCESS);
+
+  // Verify /options properties reflect Delete-then-Add.
+  Node = AcAdtFindNodeByPath (Tree, "/options");
+  assert (Node != NULL);
+  assert (AcAdtGetProperty (Node, "drop-var", &Data, &Size) == RETURN_NOT_FOUND);
+  assert ((AcAdtGetProperty (Node, "keep-var", &Data, &Size) == RETURN_SUCCESS) &&
+          (strcmp ((CONST CHAR8 *)Data, "keep") == 0));
+  assert ((AcAdtGetProperty (Node, "boot-args", &Data, &Size) == RETURN_SUCCESS) &&
+          (strcmp ((CONST CHAR8 *)Data, "-v keepsyms=1") == 0));
+  assert ((AcAdtGetProperty (Node, "bin-var", &Data, &Size) == RETURN_SUCCESS) && (Size == sizeof (BinVal)) &&
+          (memcmp (Data, BinVal, sizeof (BinVal)) == 0));
+
+  // Verify CHRP v1 bank structure, Adler-32, and escaped common-partition entries.
+  Node = AcAdtFindNodeByPath (Tree, "/chosen");
+  assert ((Node != NULL) && (AcAdtGetProperty (Node, "nvram-proxy-data", &Data, &Size) == RETURN_SUCCESS) &&
+          (Size == 0x2000U));
+  Bank = (CONST UINT8 *)Data;
+  assert ((Bank[0] == 0x5AU) && (Bank[0x20] == 0x70U));
+
+  S1 = 1U;
+  S2 = 0U;
+  for (Idx = 20U; Idx < Size; Idx++) {
+    S1 = (S1 + (UINT32)Bank[Idx]) % 65521U;
+    S2 = (S2 + S1) % 65521U;
+  }
+  assert (ReadLe32 (Bank + 16U) == ((S2 << 16) | S1));
+
+  SawKeep     = FALSE;
+  SawBootArgs = FALSE;
+  SawBin      = FALSE;
+  P           = (CONST CHAR8 *)(Bank + 0x30U);
+  while (((UINT32)((CONST UINT8 *)P - Bank) < Size) && (*P != '\0')) {
+    if (strcmp (P, "keep-var=keep") == 0) {
+      SawKeep = TRUE;
+    } else if (strcmp (P, "boot-args=-v keepsyms=1") == 0) {
+      SawBootArgs = TRUE;
+    } else if (strncmp (P, "drop-var=", 9U) == 0) {
+      assert (0 && "drop-var must be deleted from CHRP NVRAM");
+    } else if (strncmp (P, "bin-var=", 8U) == 0) {
+      // Expected CHRP escaping for {0x00,0x00,0x41,0x80,0xFF}: FF 82 41 FF 00 FF 7F
+      CONST UINT8 ExpEsc[] = {0xFFU, 0x82U, 0x41U, 0xFFU, 0x00U, 0xFFU, 0x7FU, 0x00U};
+      assert (memcmp (P + 8, ExpEsc, sizeof (ExpEsc)) == 0);
+      SawBin = TRUE;
+    }
+
+    P += strlen (P) + 1U;
+  }
+  assert (SawKeep && SawBootArgs && SawBin);
+
+  AcAdtDestroy (Tree);
+  assert (gLiveAllocs == 0);
+}
+
+STATIC VOID
 TestCorruptBinaryRejectedWithoutLeaks (VOID)
 {
   AC_ADT_MEM_OPS MemOps = {NULL, TestAlloc, TestFree};
@@ -756,6 +858,7 @@ main (void)
   TestHeteroMtClusterSplit ();
   TestPlatformCompatibleListAndSecurityProps ();
   TestPcieSegmentFiltering ();
+  TestChrpNvramAddDelete ();
   TestCorruptBinaryRejectedWithoutLeaks ();
   printf ("AcAdtLibTest: PASS\n");
   return 0;

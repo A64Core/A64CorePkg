@@ -115,8 +115,25 @@ main (void)
     "    <string>Direct</string>\n"
     "    <key>MonitorPath</key>\n"
     "    <string>Monitor/A64CoreMonitor.bin</string>\n"
-    "    <key>BootArgs</key>\n"
-    "    <string>-v serial=3</string>\n"
+    "  </dict>\n"
+    "  <key>NVRAM</key>\n"
+    "  <dict>\n"
+    "    <key>Add</key>\n"
+    "    <dict>\n"
+    "      <key>boot-args</key>\n"
+    "      <string>-v serial=3</string>\n"
+    "      <key>prev-lang:kbd</key>\n"
+    "      <string>en-US:0</string>\n"
+    "      <key>SystemAudioVolume</key>\n"
+    "      <data>IA==</data>\n"
+    "      <key>StartupMute</key>\n"
+    "      <true/>\n"
+    "    </dict>\n"
+    "    <key>Delete</key>\n"
+    "    <array>\n"
+    "      <string>boot-args</string>\n"
+    "      <string>obsolete-var</string>\n"
+    "    </array>\n"
     "  </dict>\n"
     "  <key>Video</key>\n"
     "  <dict>\n"
@@ -333,7 +350,18 @@ main (void)
   assert (Cfg.Boot.HandoffMode == AcBootHandoffDirect);
   assert (strcmp (Cfg.Boot.MonitorPath, "Monitor/A64CoreMonitor.bin") == 0);
   assert (strcmp (Cfg.Boot.TcbLaunchPath, "TcbLaunch/tcblaunch.exe") == 0);
-  assert (strcmp (Cfg.Boot.BootArgs, "-v serial=3") == 0);
+  assert (Cfg.Nvram.AddCount == 4U);
+  assert ((strcmp (Cfg.Nvram.Adds[0].Name, "boot-args") == 0) && (Cfg.Nvram.Adds[0].IsString == TRUE) &&
+          (strcmp ((CONST CHAR8 *)Cfg.Nvram.Adds[0].Data, "-v serial=3") == 0));
+  assert ((strcmp (Cfg.Nvram.Adds[1].Name, "prev-lang:kbd") == 0) && (Cfg.Nvram.Adds[1].IsString == TRUE) &&
+          (strcmp ((CONST CHAR8 *)Cfg.Nvram.Adds[1].Data, "en-US:0") == 0));
+  assert ((strcmp (Cfg.Nvram.Adds[2].Name, "SystemAudioVolume") == 0) && (Cfg.Nvram.Adds[2].IsString == FALSE) &&
+          (Cfg.Nvram.Adds[2].Size == 1U) && (Cfg.Nvram.Adds[2].Data[0] == 0x20U));
+  assert ((strcmp (Cfg.Nvram.Adds[3].Name, "StartupMute") == 0) && (Cfg.Nvram.Adds[3].IsString == FALSE) &&
+          (Cfg.Nvram.Adds[3].Size == 4U) && (Cfg.Nvram.Adds[3].Data[0] == 1U));
+  assert (Cfg.Nvram.DeleteCount == 2U);
+  assert (strcmp (Cfg.Nvram.Deletes[0], "boot-args") == 0);
+  assert (strcmp (Cfg.Nvram.Deletes[1], "obsolete-var") == 0);
   assert (Cfg.Video.Override == TRUE);
   assert (Cfg.Video.BaseAddress == 0x50000000ULL);
   assert ((Cfg.Video.Width == 1280U) && (Cfg.Video.Height == 800U) && (Cfg.Video.RowBytes == 5120U));
