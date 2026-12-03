@@ -102,6 +102,7 @@ jobs:
             AcHuaweiEc
             AcMemVfs
             AcMultitouch
+            AcPcie
             AcQcomGcc
             AcQcomGeniI2c
             AcQcomGpio
