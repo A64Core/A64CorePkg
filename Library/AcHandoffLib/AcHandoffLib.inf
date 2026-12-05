@@ -17,6 +17,7 @@
   HandoffLayout.c
   HandoffPci.c
   HandoffSlbounce.c
+  HandoffTrustCache.c
   HandoffUefi.c
 
 [Sources.AARCH64]

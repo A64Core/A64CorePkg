@@ -367,6 +367,160 @@ TestSecureLaunchPeAndControl (VOID)
   assert (AcHandoffSlbounceInspectPe (PeRaw, sizeof (PeRaw), &PeInfo) == RETURN_INVALID_PARAMETER);
 }
 
+STATIC UINT32
+ReadLe32 (IN CONST UINT8 *Ptr)
+{
+  return ((UINT32)Ptr[0]) | ((UINT32)Ptr[1] << 8) | ((UINT32)Ptr[2] << 16) | ((UINT32)Ptr[3] << 24);
+}
+
+STATIC VOID
+WriteSyntheticTcV2Entry (OUT UINT8 *Dst, IN UINT8 Tag, IN UINT8 HashType, IN UINT8 Flags, IN UINT8 Cc)
+{
+  memset (Dst, Tag, AC_TRUST_CACHE_CDHASH_SIZE);
+  Dst[20] = HashType;
+  Dst[21] = Flags;
+  Dst[22] = Cc;
+  Dst[23] = 0U;
+}
+
+STATIC VOID
+WriteSyntheticTcV1Entry (OUT UINT8 *Dst, IN UINT8 Tag, IN UINT8 HashType, IN UINT8 Flags)
+{
+  memset (Dst, Tag, AC_TRUST_CACHE_CDHASH_SIZE);
+  Dst[20] = HashType;
+  Dst[21] = Flags;
+}
+
+STATIC VOID
+TestTrustCacheMerge (VOID)
+{
+  UINT8                  ModA[AC_TRUST_CACHE_HEADER_SIZE + (2U * AC_TRUST_CACHE_V2_ENTRY_SIZE)];
+  UINT8                  ModB[AC_TRUST_CACHE_HEADER_SIZE + (3U * AC_TRUST_CACHE_V2_ENTRY_SIZE)];
+  UINT8                  ModV1[AC_TRUST_CACHE_HEADER_SIZE + (1U * AC_TRUST_CACHE_V1_ENTRY_SIZE)];
+  UINT8                  ModUnsorted[AC_TRUST_CACHE_HEADER_SIZE + (5U * AC_TRUST_CACHE_V2_ENTRY_SIZE)];
+  UINT8                  BadMod[AC_TRUST_CACHE_HEADER_SIZE + AC_TRUST_CACHE_V2_ENTRY_SIZE];
+  UINT8                  OutBuf[AC_TRUST_CACHE_HEADER_SIZE + (8U * AC_TRUST_CACHE_V2_ENTRY_SIZE)];
+  AC_HANDOFF_TRUST_CACHE Inputs[3];
+  UINTN                  OutSize;
+  RETURN_STATUS          Status;
+  UINT32                 Idx;
+
+  // Case 1: Sorted v2 + v2 merge with overlapping CDHash (first-module-wins metadata).
+  memset (ModA, 0, sizeof (ModA));
+  WriteLe32 (ModA + 0U, AC_TRUST_CACHE_V2_VERSION);
+  memset (ModA + 4U, 0x11U, AC_TRUST_CACHE_UUID_SIZE);
+  WriteLe32 (ModA + 20U, 2U);
+  WriteSyntheticTcV2Entry (ModA + 24U + (0U * 24U), 0x10U, 2U, 1U, 3U);
+  WriteSyntheticTcV2Entry (ModA + 24U + (1U * 24U), 0x30U, 2U, 7U, 5U);
+
+  memset (ModB, 0, sizeof (ModB));
+  WriteLe32 (ModB + 0U, AC_TRUST_CACHE_V2_VERSION);
+  memset (ModB + 4U, 0x22U, AC_TRUST_CACHE_UUID_SIZE);
+  WriteLe32 (ModB + 20U, 3U);
+  WriteSyntheticTcV2Entry (ModB + 24U + (0U * 24U), 0x20U, 2U, 0U, 0U);
+  WriteSyntheticTcV2Entry (ModB + 24U + (1U * 24U), 0x30U, 2U, 9U, 9U);
+  WriteSyntheticTcV2Entry (ModB + 24U + (2U * 24U), 0x40U, 2U, 2U, 1U);
+
+  Inputs[0].Data = ModA;
+  Inputs[0].Size = sizeof (ModA);
+  Inputs[1].Data = ModB;
+  Inputs[1].Size = sizeof (ModB);
+
+  OutSize = 0U;
+  Status  = AcHandoffMergeTrustCaches (Inputs, 2U, NULL, &OutSize);
+  assert (Status == RETURN_BUFFER_TOO_SMALL);
+  assert (OutSize == (AC_TRUST_CACHE_HEADER_SIZE + (5U * AC_TRUST_CACHE_V2_ENTRY_SIZE)));
+
+  Status = AcHandoffMergeTrustCaches (Inputs, 2U, OutBuf, &OutSize);
+  assert (Status == RETURN_SUCCESS);
+  assert (OutSize == (AC_TRUST_CACHE_HEADER_SIZE + (4U * AC_TRUST_CACHE_V2_ENTRY_SIZE)));
+  assert (ReadLe32 (OutBuf + 0U) == AC_TRUST_CACHE_V2_VERSION);
+  assert (ReadLe32 (OutBuf + 20U) == 4U);
+  for (Idx = 0U; Idx < AC_TRUST_CACHE_UUID_SIZE; Idx++) {
+    assert (OutBuf[4U + Idx] == 0x33U);
+  }
+  assert (OutBuf[24U + (0U * 24U)] == 0x10U);
+  assert (OutBuf[24U + (1U * 24U)] == 0x20U);
+  assert (OutBuf[24U + (2U * 24U)] == 0x30U);
+  assert (OutBuf[24U + (2U * 24U) + 21U] == 7U);
+  assert (OutBuf[24U + (2U * 24U) + 22U] == 5U);
+  assert (OutBuf[24U + (3U * 24U)] == 0x40U);
+
+  // Case 2: Mixed v1 + v2 merge (v1 up-converted to v2 with zeroed cc/reserved) and identical UUID XOR fallback.
+  memset (ModV1, 0, sizeof (ModV1));
+  WriteLe32 (ModV1 + 0U, AC_TRUST_CACHE_V1_VERSION);
+  memset (ModV1 + 4U, 0x11U, AC_TRUST_CACHE_UUID_SIZE);
+  WriteLe32 (ModV1 + 20U, 1U);
+  WriteSyntheticTcV1Entry (ModV1 + 24U, 0x15U, 2U, 4U);
+
+  Inputs[0].Data = ModA;
+  Inputs[0].Size = sizeof (ModA);
+  Inputs[1].Data = ModV1;
+  Inputs[1].Size = sizeof (ModV1);
+
+  OutSize = sizeof (OutBuf);
+  Status  = AcHandoffMergeTrustCaches (Inputs, 2U, OutBuf, &OutSize);
+  assert (Status == RETURN_SUCCESS);
+  assert (ReadLe32 (OutBuf + 20U) == 3U);
+  assert ((OutBuf[4U] == 0xA6U) && (OutBuf[5U] == 0x4CU));
+  assert (OutBuf[24U + (0U * 24U)] == 0x10U);
+  assert (OutBuf[24U + (1U * 24U)] == 0x15U);
+  assert (OutBuf[24U + (1U * 24U) + 20U] == 2U);
+  assert (OutBuf[24U + (1U * 24U) + 21U] == 4U);
+  assert (OutBuf[24U + (1U * 24U) + 22U] == 0U);
+  assert (OutBuf[24U + (1U * 24U) + 23U] == 0U);
+  assert (OutBuf[24U + (2U * 24U)] == 0x30U);
+
+  // Case 3: Unsorted input with internal duplicates uses heapsort + deduplication fallback.
+  memset (ModUnsorted, 0, sizeof (ModUnsorted));
+  WriteLe32 (ModUnsorted + 0U, AC_TRUST_CACHE_V2_VERSION);
+  memset (ModUnsorted + 4U, 0x55U, AC_TRUST_CACHE_UUID_SIZE);
+  WriteLe32 (ModUnsorted + 20U, 5U);
+  WriteSyntheticTcV2Entry (ModUnsorted + 24U + (0U * 24U), 0x50U, 2U, 0U, 0U);
+  WriteSyntheticTcV2Entry (ModUnsorted + 24U + (1U * 24U), 0x20U, 2U, 0U, 0U);
+  WriteSyntheticTcV2Entry (ModUnsorted + 24U + (2U * 24U), 0x40U, 2U, 0U, 0U);
+  WriteSyntheticTcV2Entry (ModUnsorted + 24U + (3U * 24U), 0x20U, 2U, 0U, 0U);
+  WriteSyntheticTcV2Entry (ModUnsorted + 24U + (4U * 24U), 0x10U, 2U, 0U, 0U);
+
+  Inputs[0].Data = ModUnsorted;
+  Inputs[0].Size = sizeof (ModUnsorted);
+  OutSize        = sizeof (OutBuf);
+  Status         = AcHandoffMergeTrustCaches (Inputs, 1U, OutBuf, &OutSize);
+  assert (Status == RETURN_SUCCESS);
+  assert (ReadLe32 (OutBuf + 20U) == 4U);
+  assert (OutBuf[24U + (0U * 24U)] == 0x10U);
+  assert (OutBuf[24U + (1U * 24U)] == 0x20U);
+  assert (OutBuf[24U + (2U * 24U)] == 0x40U);
+  assert (OutBuf[24U + (3U * 24U)] == 0x50U);
+
+  // Case 4: Negative checks (empty count, truncated buffer, bad version, count overflow, short outbuf).
+  OutSize = sizeof (OutBuf);
+  assert (AcHandoffMergeTrustCaches (Inputs, 0U, OutBuf, &OutSize) == RETURN_INVALID_PARAMETER);
+
+  Inputs[0].Data = ModA;
+  Inputs[0].Size = sizeof (ModA) - 4U;
+  OutSize        = sizeof (OutBuf);
+  assert (AcHandoffMergeTrustCaches (Inputs, 1U, OutBuf, &OutSize) == RETURN_INVALID_PARAMETER);
+
+  memset (BadMod, 0, sizeof (BadMod));
+  WriteLe32 (BadMod + 0U, 3U);
+  WriteLe32 (BadMod + 20U, 1U);
+  Inputs[0].Data = BadMod;
+  Inputs[0].Size = sizeof (BadMod);
+  OutSize        = sizeof (OutBuf);
+  assert (AcHandoffMergeTrustCaches (Inputs, 1U, OutBuf, &OutSize) == RETURN_UNSUPPORTED);
+
+  WriteLe32 (BadMod + 0U, AC_TRUST_CACHE_V2_VERSION);
+  WriteLe32 (BadMod + 20U, MAX_UINT32);
+  OutSize = sizeof (OutBuf);
+  assert (AcHandoffMergeTrustCaches (Inputs, 1U, OutBuf, &OutSize) == RETURN_INVALID_PARAMETER);
+
+  Inputs[0].Data = ModA;
+  Inputs[0].Size = sizeof (ModA);
+  OutSize        = AC_TRUST_CACHE_HEADER_SIZE;
+  assert (AcHandoffMergeTrustCaches (Inputs, 1U, OutBuf, &OutSize) == RETURN_BUFFER_TOO_SMALL);
+}
+
 int
 main (void)
 {
@@ -374,6 +528,7 @@ main (void)
   TestMonitorHeaderValidation ();
   TestLayoutBootArgsAndMonitorHandoff ();
   TestSecureLaunchPeAndControl ();
+  TestTrustCacheMerge ();
   printf ("AcHandoffLibTest: PASS\n");
   return 0;
 }

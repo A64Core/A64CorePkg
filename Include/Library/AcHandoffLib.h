@@ -62,6 +62,16 @@
 #define AC_SL_TB_REGION_SIZE  0x2000U
 #define AC_SL_TZ_DATA_SIZE    0xC8U
 
+#define AC_TRUST_CACHE_V1_VERSION      1U
+#define AC_TRUST_CACHE_V2_VERSION      2U
+#define AC_TRUST_CACHE_HEADER_SIZE     24U
+#define AC_TRUST_CACHE_UUID_SIZE       16U
+#define AC_TRUST_CACHE_CDHASH_SIZE     20U
+#define AC_TRUST_CACHE_V1_ENTRY_SIZE   22U
+#define AC_TRUST_CACHE_V2_ENTRY_SIZE   24U
+#define AC_TRUST_CACHE_MAX_INPUTS      16U
+#define AC_TRUST_CACHE_MAX_STATIC_MODS 2U
+
 typedef enum {
   AcSlCmdIsAvailable = 1,
   AcSlCmdAuth        = 2,
@@ -384,6 +394,30 @@ AcHandoffSlbouncePopulateControl (IN CONST VOID *RawData, IN UINTN RawSize, IN C
                                   OUT VOID *BootParamsBuf, IN UINT64 BootParamsPhys, IN UINTN BootParamsSize,
                                   IN UINT64 TbEntryPhys, IN UINT64 TbSize, IN UINT64 JumpEntry, IN UINT64 JumpArg0,
                                   OUT AC_SL_SMC_PARAMS **SmcParamsOut, OUT AC_SL_TZ_DATA **TzDataOut);
+
+/**
+  Merge one or more raw TrustCache v1/v2 payloads into a single strictly ascending,
+  deduplicated TrustCache v2 payload.
+
+  When OutBuf is NULL or *OutSize is smaller than the upper-bound output size,
+  *OutSize is updated to the required buffer size and RETURN_BUFFER_TOO_SMALL is
+  returned. On success, *OutSize is updated to the exact deduplicated payload size.
+
+  @param[in]     Modules      Array of raw TrustCache v1/v2 payload views.
+  @param[in]     ModuleCount  Number of entries in Modules (1..AC_TRUST_CACHE_MAX_INPUTS).
+  @param[out]    OutBuf       Optional destination buffer for the merged v2 payload.
+  @param[in,out] OutSize      On input, OutBuf capacity in bytes; on output, required
+                              or actual merged payload size in bytes.
+
+  @retval RETURN_SUCCESS            Merged TrustCache v2 payload written to OutBuf.
+  @retval RETURN_BUFFER_TOO_SMALL   OutBuf is NULL or smaller than *OutSize.
+  @retval RETURN_INVALID_PARAMETER  Malformed input size, zero ModuleCount, or overflow.
+  @retval RETURN_UNSUPPORTED        Input module version is neither v1 nor v2.
+**/
+RETURN_STATUS
+EFIAPI
+AcHandoffMergeTrustCaches (IN CONST AC_HANDOFF_TRUST_CACHE *Modules, IN UINT32 ModuleCount, OUT VOID *OutBuf OPTIONAL,
+                           IN OUT UINTN *OutSize);
 
 /**
   Execute full UEFI boot pipeline: unpack IMG4, inspect/load Mach-O kernelcache,

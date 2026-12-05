@@ -248,6 +248,7 @@ run_host_tests() {
     "${SCRIPT_DIR}/Tests/AcHandoffLibTest.c" \
     "${SCRIPT_DIR}/Library/AcHandoffLib/HandoffLayout.c" \
     "${SCRIPT_DIR}/Library/AcHandoffLib/HandoffSlbounce.c" \
+    "${SCRIPT_DIR}/Library/AcHandoffLib/HandoffTrustCache.c" \
     "${SCRIPT_DIR}/Library/AcMachoLib/MachoParse.c" \
     "${SCRIPT_DIR}/Library/AcMachoLib/MachoLoad.c" \
     "${SCRIPT_DIR}/Library/AcMachoLib/MachoPatch.c" \

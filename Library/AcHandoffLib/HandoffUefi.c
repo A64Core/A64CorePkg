@@ -1223,6 +1223,67 @@ AcHandoffBootUefi (IN VOID *ImageHandle, IN CONST VOID *KernelRaw, IN UINTN Kern
       }
     }
 
+    if (TrustCacheModCount > AC_TRUST_CACHE_MAX_STATIC_MODS) {
+      AC_HANDOFF_TRUST_CACHE MergeInputs[AC_TRUST_CACHE_MAX_INPUTS];
+      UINT32                 MergeCount;
+      UINTN                  MergedSize;
+      VOID                  *MergedBuf;
+      RETURN_STATUS          MergeStatus;
+
+      MergeCount = TrustCacheModCount - 1U;
+      for (TcIdx = 0U; TcIdx < MergeCount; TcIdx++) {
+        MergeInputs[TcIdx].Data = TrustCacheMods[TcIdx + 1U];
+        MergeInputs[TcIdx].Size = TrustCacheModSizes[TcIdx + 1U];
+      }
+
+      MergedSize  = 0U;
+      MergeStatus = AcHandoffMergeTrustCaches (MergeInputs, MergeCount, NULL, &MergedSize);
+      if ((MergeStatus == RETURN_BUFFER_TOO_SMALL) && (MergedSize >= AC_TRUST_CACHE_HEADER_SIZE)) {
+        MergedBuf = AllocatePool (MergedSize);
+        if (MergedBuf != NULL) {
+          MergeStatus = AcHandoffMergeTrustCaches (MergeInputs, MergeCount, MergedBuf, &MergedSize);
+          if (!RETURN_ERROR (MergeStatus)) {
+            UINT8 *MergedBytes;
+            UINT32 MergedEntries;
+
+            MergedBytes = (UINT8 *)MergedBuf;
+            if ((TrustCacheModSizes[0] >= AC_TRUST_CACHE_HEADER_SIZE) &&
+                (CompareMem (MergedBytes + 4U, (CONST UINT8 *)TrustCacheMods[0] + 4U, AC_TRUST_CACHE_UUID_SIZE) == 0)) {
+              MergedBytes[4] ^= 0xA6U;
+            }
+
+            for (TcIdx = 1U; TcIdx < TrustCacheModCount; TcIdx++) {
+              if (TrustCacheModOwned[TcIdx] && (TrustCacheMods[TcIdx] != NULL)) {
+                FreePool (TrustCacheMods[TcIdx]);
+              }
+              TrustCacheMods[TcIdx]     = NULL;
+              TrustCacheModSizes[TcIdx] = 0U;
+              TrustCacheModOwned[TcIdx] = FALSE;
+            }
+
+            TrustCacheMods[1]     = MergedBuf;
+            TrustCacheModSizes[1] = MergedSize;
+            TrustCacheModOwned[1] = TRUE;
+            TrustCacheModCount    = AC_TRUST_CACHE_MAX_STATIC_MODS;
+
+            MergedEntries = (UINT32)((MergedSize - AC_TRUST_CACHE_HEADER_SIZE) / AC_TRUST_CACHE_V2_ENTRY_SIZE);
+            Print (L"[4/7] TrustCache: merged %u mod(s) into slot 1 (%u entries, 0x%lx bytes)\r\n", MergeCount,
+                   MergedEntries, (UINT64)MergedSize);
+          } else {
+            FreePool (MergedBuf);
+            Print (L"[4/7] Warning: TrustCache merge failed (0x%lx); keeping %u raw mod(s)\r\n", (UINT64)MergeStatus,
+                   TrustCacheModCount);
+          }
+        } else {
+          Print (L"[4/7] Warning: TrustCache merge OOM (%lu bytes); keeping %u raw mod(s)\r\n", (UINT64)MergedSize,
+                 TrustCacheModCount);
+        }
+      } else {
+        Print (L"[4/7] Warning: TrustCache merge skipped (0x%lx); keeping %u raw mod(s)\r\n", (UINT64)MergeStatus,
+               TrustCacheModCount);
+      }
+    }
+
     if (TrustCacheModCount > 0U) {
       UINT64 CurOff;
 
